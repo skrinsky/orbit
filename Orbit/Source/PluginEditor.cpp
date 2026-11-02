@@ -88,65 +88,94 @@ void OrbitAudioProcessorEditor::paint (juce::Graphics& g)
     // --- Title block ---
     const float x0 = 28.0f, cy = 42.0f;
 
-    // little glyph: a sphere with two crossing orbit paths, one dot on each
-    // (orange = sidechain, cyan = main scene), matching the visualizer colours
+    // little glyph: a sphere with two crossing orbit paths. The trail runs along
+    // the orange dot's orbit to where the two orbits cross, then along the cyan
+    // dot's orbit to the cyan dot (orange = sidechain, cyan = main scene).
     {
         const auto  c = juce::Point<float> (x0 + 16.0f, cy);
-        const float r = 15.0f;
+        const float r = 15.0f, k = 0.36f;                       // orbit = ellipse r x (k * r)
+        const float tilt[2] = { -0.55f, 0.55f };
+        const juce::Colour col[2] = { juce::Colour (0xffff9f43), juce::Colour (0xff34d6e8) };
 
-        g.setColour (juce::Colours::white.withAlpha (0.22f));
-        g.drawEllipse (juce::Rectangle<float> (2 * r, 2 * r).withCentre (c), 1.0f);   // sphere
-
-        struct Orbit { float tilt, t; juce::Colour dot; };
-        const Orbit orbits[] = { { -0.55f, -0.6f, juce::Colour (0xffff9f43) },
-                                 {  0.55f,  2.3f, juce::Colour (0xff34d6e8) } };
-        juce::Point<float> dots[2];
-        for (int i = 0; i < 2; ++i)
+        auto onOrbit = [&] (int i, float t)                     // point on orbit i at parameter t
         {
-            const auto& o = orbits[i];
-            const auto xf = juce::AffineTransform::rotation (o.tilt).translated (c);
-            juce::Path p;
-            p.addEllipse (-r, -0.36f * r, 2 * r, 0.72f * r);
-            g.setColour (juce::Colours::white.withAlpha (0.45f));
-            g.strokePath (p, juce::PathStrokeType (1.1f), xf);
-            dots[i] = juce::Point<float> (r * std::cos (o.t), 0.36f * r * std::sin (o.t)).transformedBy (xf);
-        }
-
-        // trail from the sidechain dot to the main dot: a curve bowing outward,
-        // fading orange -> cyan, with a soft glow and a few small specks
+            const float x = r * std::cos (t), y = k * r * std::sin (t);
+            const float cs = std::cos (tilt[i]), sn = std::sin (tilt[i]);
+            return juce::Point<float> (c.x + x * cs - y * sn, c.y + x * sn + y * cs);
+        };
+        auto paramOn = [&] (int i, juce::Point<float> p)        // parameter of a point on orbit i
         {
-            const auto mid  = (dots[0] + dots[1]) * 0.5f;
-            auto       out  = mid - c;
-            out = out.getDistanceFromOrigin() > 0.01f ? out / out.getDistanceFromOrigin() : juce::Point<float> (0, -1);
-            const auto ctrl = mid + out * (0.75f * r);
+            const float dx = p.x - c.x, dy = p.y - c.y, cs = std::cos (tilt[i]), sn = std::sin (tilt[i]);
+            return std::atan2 ((-dx * sn + dy * cs) / (k * r), (dx * cs + dy * sn) / r);
+        };
+        auto inside1 = [&] (juce::Point<float> p)               // implicit equation of orbit 1
+        {
+            const float dx = p.x - c.x, dy = p.y - c.y, cs = std::cos (tilt[1]), sn = std::sin (tilt[1]);
+            const float lx = (dx * cs + dy * sn) / r, ly = (-dx * sn + dy * cs) / (k * r);
+            return lx * lx + ly * ly - 1.0f;
+        };
 
-            juce::Path trail;
-            trail.startNewSubPath (dots[0]);
-            trail.quadraticTo (ctrl, dots[1]);
-
-            juce::ColourGradient grad (orbits[0].dot, dots[0], orbits[1].dot, dots[1], false);
-            grad.multiplyOpacity (0.25f);
-            g.setGradientFill (grad);
-            g.strokePath (trail, juce::PathStrokeType (3.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            grad.multiplyOpacity (3.4f);
-            g.setGradientFill (grad);
-            g.strokePath (trail, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-            for (float t : { 0.3f, 0.55f, 0.78f })
+        // where the orbits cross: the top crossing point
+        float tCross0 = 0.0f, bestY = 1e9f;
+        constexpr int N = 720;
+        for (int j = 0; j < N; ++j)
+        {
+            const float ta = juce::MathConstants<float>::twoPi * (float) j / N, tb = juce::MathConstants<float>::twoPi * (float) (j + 1) / N;
+            if ((inside1 (onOrbit (0, ta)) > 0.0f) != (inside1 (onOrbit (0, tb)) > 0.0f))
             {
-                const float u = 1.0f - t;
-                const auto  q = dots[0] * (u * u) + ctrl * (2.0f * u * t) + dots[1] * (t * t);
-                const auto  sp = q + out * 2.6f;                              // just outside the curve
-                g.setColour (orbits[0].dot.interpolatedWith (orbits[1].dot, t).withAlpha (0.8f));
-                g.fillEllipse (juce::Rectangle<float> (1.6f, 1.6f).withCentre (sp));
+                const float tm = 0.5f * (ta + tb);
+                if (onOrbit (0, tm).y < bestY) { bestY = onOrbit (0, tm).y; tCross0 = tm; }
             }
         }
+        const auto  cross   = onOrbit (0, tCross0);
+        const float tCross1 = paramOn (1, cross);
 
+        // dots sit a little way out along each orbit, orange to the left, cyan to the right
+        const float span = 1.25f;
+        const float d0 = onOrbit (0, tCross0 + 0.1f).x < cross.x ? 1.0f : -1.0f;
+        const float d1 = onOrbit (1, tCross1 + 0.1f).x > cross.x ? 1.0f : -1.0f;
+        const float tDot0 = tCross0 + d0 * span, tDot1 = tCross1 + d1 * span;
+
+        // sphere + orbits (quiet)
+        g.setColour (juce::Colours::white.withAlpha (0.2f));
+        g.drawEllipse (juce::Rectangle<float> (2 * r, 2 * r).withCentre (c), 1.0f);
         for (int i = 0; i < 2; ++i)
         {
-            g.setColour (orbits[i].dot);
-            g.fillEllipse (juce::Rectangle<float> (5.5f, 5.5f).withCentre (dots[i]));
+            juce::Path p;
+            for (int j = 0; j <= 96; ++j)
+            {
+                const auto q = onOrbit (i, juce::MathConstants<float>::twoPi * (float) j / 96.0f);
+                if (j == 0) p.startNewSubPath (q); else p.lineTo (q);
+            }
+            g.setColour (juce::Colours::white.withAlpha (0.35f));
+            g.strokePath (p, juce::PathStrokeType (1.0f));
         }
+
+        // the trail: orange dot -> crossing along orbit 0, crossing -> cyan dot along orbit 1
+        juce::Path trail;
+        constexpr int S = 28;
+        for (int j = 0; j <= S; ++j)
+        {
+            const auto q = onOrbit (0, tDot0 + (tCross0 - tDot0) * (float) j / S);
+            if (j == 0) trail.startNewSubPath (q); else trail.lineTo (q);
+        }
+        for (int j = 1; j <= S; ++j)
+            trail.lineTo (onOrbit (1, tCross1 + (tDot1 - tCross1) * (float) j / S));
+
+        const auto dot0 = onOrbit (0, tDot0), dot1 = onOrbit (1, tDot1);
+        juce::ColourGradient grad (col[0], dot0, col[1], dot1, false);
+        grad.multiplyOpacity (0.22f);
+        g.setGradientFill (grad);
+        g.strokePath (trail, juce::PathStrokeType (3.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        grad.multiplyOpacity (1.0f / 0.22f * 0.95f);
+        g.setGradientFill (grad);
+        g.strokePath (trail, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        // crossing node, then the two dots
+        g.setColour (juce::Colours::white.withAlpha (0.9f));
+        g.fillEllipse (juce::Rectangle<float> (2.6f, 2.6f).withCentre (cross));
+        g.setColour (col[0]); g.fillEllipse (juce::Rectangle<float> (5.5f, 5.5f).withCentre (dot0));
+        g.setColour (col[1]); g.fillEllipse (juce::Rectangle<float> (5.5f, 5.5f).withCentre (dot1));
     }
 
     g.setColour (juce::Colours::white);
