@@ -248,7 +248,6 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const int   numPts   = numActivePoints;
 
     constexpr float sqrtHalf = 0.70710678f;
-    auto wrapPi = [] (float a) { return std::atan2 (std::sin(a), std::cos(a)); };
     
     float blockScale = 0, blockSideMag = 0, blockMainMag = 0;
     Vec3  blockSide, blockMainIn, blockMainOut, blockTarget;
@@ -331,64 +330,29 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
         // ---- Relative steering: rotate MAIN toward/away from SIDE ----
         // If pushing, target the opposite of the sidechain direction.
-        const Vec3 target = push ? Vec3{ -Vshat.x, -Vshat.y, -Vshat.z } : Vshat;
+        const Vec3 target = push ? -Vshat : Vshat;
 
-        // az/el in our internal axes (X=L/R, Y=F/B, Z=U/D), az measured clockwise
-        auto azFrom = [&wrapPi](const Vec3& v){ return wrapPi (std::atan2 (-v.x, v.y)); };
-        auto elFrom = [&wrapPi](const Vec3& v){ return wrapPi (std::atan2 ( v.z, std::sqrt (v.x*v.x + v.y*v.y))); };
+        // Rotation (as axis * angle) that carries the main direction toward the
+        // target. Shortest path for nearby targets, turning around for targets
+        // behind; no azimuth/elevation maths, so straight up/down are not special.
+        // See orbit::steerVector.
+        Vec3 steer = orbit::steerVector (Vmhat, target, scale01, steerSmoothed);
 
-        const float azT = azFrom (target);
-        const float elT = elFrom (target);
-        const float azM = azFrom (Vmhat);
-        const float elM = elFrom (Vmhat);
-
-        // shortest signed deltas from MAIN to TARGET
-        float dAz = wrapPi (azT - azM);
-        float dEl = wrapPi (elT - elM);
-
-        // apply envelope/depth and clamp to maxima
-        float az = juce::jlimit (-maxAz, maxAz, dAz * scale01);
-        float el = juce::jlimit (-maxEl, maxEl, dEl * scale01);
-
-        // ---- Smooth ----
-        if (az > azSmoothed) azSmoothed += aAtkA * (az - azSmoothed); else azSmoothed += aRelA * (az - azSmoothed);
-        if (el > elSmoothed) elSmoothed += aAtkA * (el - elSmoothed); else elSmoothed += aRelA * (el - elSmoothed);
-
-        // ---- Track the main scene's horizontal direction (reference frame for tilt) ----
-        // Smoothed so the tilt axis doesn't jitter; held when the main scene has no
-        // clear horizontal direction (diffuse or straight up/down).
+        // Limits: the vertical component of the rotation is the turning part
+        // (Max Az), the horizontal component is the tilting part (Max El).
+        steer.z = juce::jlimit (-maxAz, maxAz, steer.z);
         {
-            const float h = std::sqrt (Vmhat.x * Vmhat.x + Vmhat.y * Vmhat.y);
-            if (h > 1e-3f)
-            {
-                mainFrameX += aAtkA * (Vmhat.x / h - mainFrameX);
-                mainFrameY += aAtkA * (Vmhat.y / h - mainFrameY);
-                const float fn = std::sqrt (mainFrameX * mainFrameX + mainFrameY * mainFrameY);
-                if (fn > 1e-6f) { mainFrameX /= fn; mainFrameY /= fn; }
-                else            { mainFrameX = 0.0f; mainFrameY = 1.0f; }
-            }
+            const float tilt = std::sqrt (steer.x * steer.x + steer.y * steer.y);
+            if (tilt > maxEl) { steer.x *= maxEl / tilt; steer.y *= maxEl / tilt; }
         }
 
-        // ---- Rotate: R = Yaw(frame + az) * Tilt(el) * Yaw(-frame) ----
-        // Yawing the main direction to the front first means the elevation tilt is
-        // correct at any azimuth (a plain tilt about the L/R axis is only right for
-        // frontal sources: it inverts behind and does nothing at the sides).
-        // With el == 0 this reduces exactly to Yaw(az).
-        const float sF = -mainFrameX, cF = mainFrameY;             // sin/cos(frame az)
-        const float cy = std::cos (azSmoothed), sy = std::sin (azSmoothed);
-        const float cp = std::cos (elSmoothed), sp = std::sin (elSmoothed);
-        const float sFA = sF * cy + cF * sy, cFA = cF * cy - sF * sy; // sin/cos(frame + az)
+        // ---- Smooth: angle attack while the steering grows, release while it shrinks ----
+        const float aCoeff = (steer.norm() > steerSmoothed.norm()) ? aAtkA : aRelA;
+        steerSmoothed = steerSmoothed + (steer - steerSmoothed).scaled (aCoeff);
 
-        auto rotate = [&] (float X, float Y, float Z) -> Vec3
-        {
-            const float x1 =  cF * X + sF * Y;    // yaw by -frame
-            const float y1 = -sF * X + cF * Y;
-            const float y2 =  cp * y1 - sp * Z;   // tilt
-            const float z2 =  sp * y1 + cp * Z;
-            return { cFA * x1 - sFA * y2,         // yaw by frame + az
-                     sFA * x1 + cFA * y2,
-                     z2 };
-        };
+        // ---- Rotate ----
+        const auto R = orbit::Mat3::fromRotationVector (steerSmoothed);
+        auto rotate = [&R] (float X, float Y, float Z) { return R.apply (X, Y, Z); };
 
         const Vec3 o = rotate (Xm, Ym, Zm);
 
@@ -469,10 +433,7 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 void OrbitAudioProcessor::resetInternalState()
 {
     gainEnv     = 0.0f;
-    azSmoothed  = 0.0f;
-    elSmoothed  = 0.0f;
-    mainFrameX  = 0.0f;
-    mainFrameY  = 1.0f;
+    steerSmoothed = {};
 
     rmsSide.fill (0.0f);
     rmsMain.fill (0.0f);

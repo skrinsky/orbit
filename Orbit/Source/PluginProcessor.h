@@ -10,19 +10,12 @@
 #include <JuceHeader.h>
 #include <array>
 #include <atomic>
+
+#include "OrbitMath.h"
 class OrbitAudioProcessor : public juce::AudioProcessor
 {
 public:
-    // Make Vec3 visible to the .cpp (helpers use it)
-    struct Vec3
-    {
-        float x{0.f}, y{0.f}, z{0.f};
-        Vec3() = default;
-        Vec3(float X, float Y, float Z) : x(X), y(Y), z(Z) {}
-        float norm() const { return std::sqrt(x*x + y*y + z*z); }
-        Vec3  scaled(float s) const { return {x*s, y*s, z*s}; }
-        Vec3  operator+(const Vec3& o) const { return {x+o.x, y+o.y, z+o.z}; }
-    };
+    using Vec3 = orbit::Vec3;
 
     //==============================================================================
     OrbitAudioProcessor();
@@ -112,8 +105,7 @@ private:
     float  rmsCoeff  = 0.0f;
 
     float  gainEnv = 0.0f;      // sidechain energy envelope
-    float  azSmoothed = 0.0f;   // radians
-    float  elSmoothed = 0.0f;   // radians
+    Vec3   steerSmoothed;       // smoothed steering rotation vector (axis * angle, radians)
 
     // Fixed-capacity storage so changing "pts" never allocates on the audio thread.
     static constexpr int kMaxPoints = 128;    // must match the "pts" parameter max
@@ -121,10 +113,6 @@ private:
     std::array<Vec3,  kMaxPoints> points{};                 // virtual speaker unit vectors
     std::array<float, kMaxPoints> rmsSide{}, rmsMain{};     // EMA of squared samples per point
     std::array<float, kMaxPoints> tmpRmsSide{}, tmpRmsMain{};// scratch RMS per sample
-
-    // Smoothed horizontal direction of the main scene (internal X/Y), used as the
-    // reference frame for elevation tilts.
-    float mainFrameX = 0.0f, mainFrameY = 1.0f;
 
     //==============================================================================
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OrbitAudioProcessor)

@@ -23,6 +23,8 @@ namespace
         const float el = juce::radiansToDegrees (std::atan2 (v.z, std::sqrt (v.x * v.x + v.y * v.y)));
         const int   a  = juce::roundToInt (std::abs (az)), e = juce::roundToInt (el);
         const auto  deg = juce::String (juce::CharPointer_UTF8 ("\xc2\xb0"));
+        if (std::abs (el) >= 88.0f)                       // azimuth is meaningless at the poles
+            return juce::String (e > 0 ? "up  +" : "down  ") + juce::String (e) + deg;
         const juce::String side = (a == 0 || a == 180) ? juce::String() : (az > 0 ? "L " : "R ");
         return side + juce::String (a) + deg + "  " + (e > 0 ? "+" : "") + juce::String (e) + deg;
     }

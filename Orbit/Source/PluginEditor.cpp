@@ -55,8 +55,12 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
         s.updateText();
     };
     for (auto* s : { &threshS, &ratioS, &depthS })                                setDecimals (*s, 2);
-    for (auto* s : { &driveS, &gAtkS, &gRelS, &aAtkS, &aRelS, &maxAzS, &maxElS }) setDecimals (*s, 1);
-    setDecimals (ptsS, 0);
+    for (auto* s : { &driveS, &maxAzS, &maxElS })                                 setDecimals (*s, 1);
+    for (auto* s : { &gRelS, &aAtkS, &aRelS, &ptsS })                             setDecimals (*s, 0);
+
+    // Gain attack goes down to 0.5 ms, so keep one decimal below 10 ms
+    gAtkS.textFromValueFunction = [] (double v) { return juce::String (v, v < 10.0 ? 1 : 0); };
+    gAtkS.updateText();
 
     setSize (920, 420);   // last, so resized() sees every child
 }
