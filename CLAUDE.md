@@ -45,7 +45,7 @@ For every sample:
 2. **Decode both scenes to N virtual points** (`pts`, 8 up to `kMaxPoints` = 128). With 8 points it uses a fixed cube at ±35° elevation; with more it uses a Fibonacci sphere. Decoding is `W·√½ + X·vx + Y·vy + Z·vz`. Under AmbiX/SN3D this gives a slightly hypercardioid pick-up per point; testing showed less than 1° of direction error, so the W weighting is fine.
 3. **Track per-point RMS** with a smoothing filter (time constant `rmsTauSec` = 20 ms).
 4. **Energy vectors**: each scene's RMS-weighted average of the point directions.
-5. **Envelope**: `Erel = (ΣRMS_side / ΣRMS_main) · drive`, squashed with `E/(E+1)` into 0..1, then compressed by threshold/ratio and smoothed with gain attack/release. `scale = depth · env`.
+5. **Envelope**: the sidechain's **own level** (omni W RMS over about 20 ms, in dB, independent of the main scene's level) is compared with the threshold: `amount = clamp((levelDb − threshDb) / rangeDb, 0, 1)`. It is smoothed with gain attack/release, then `scale = depth · amount`.
 6. **Steering** (`orbit::steerVector`): the target is the sidechain direction (pull) or its opposite (push). The plugin computes a rotation vector (axis × angle) along the **shortest great-circle path** from the main direction to the target, multiplied by `scale`. The direction of a move therefore comes only from the actual difference between main and sidechain: there is no left/right part unless they differ left/right, and straight up/down are not special.
    - **Tie**: when the target is within about 5° of directly opposite (in push mode, the sidechain on top of the main scene), the move stays in the main scene's own vertical plane, or the front/back plane if the main scene is at a pole. It goes up if one way round is clearly higher, otherwise through the front. Between 4° and 6° it blends back to the pure shortest path.
    - **Keep going**: within about 9° of a tie, if it is already moving, it keeps going the same way. Nudging the sidechain further than that still picks the way round.
@@ -57,6 +57,7 @@ For every sample:
 ## Visualizer (`SphereVisualizer`)
 
 - It runs on a 30 Hz timer and is drawn with an orthographic camera behind and above the listener: front appears higher on screen, and back is nearest the viewer. Drag to orbit the view; double-click to reset it.
+- At the top is the SC meter: sidechain level from −60 to 0 dB, a white tick for the threshold, and a shaded Range zone ending at a faint full-steering tick. The bar is dim below the threshold and bright once it is steering. Below it is the Steer bar showing `scale`.
 - Markers: orange dot = sidechain, hollow ring = main in, cyan dot = main out, yellow crosshair = target. A dashed arc shows the rotation from main in to main out, and the steer bar shows `scale`. Dot size follows the energy-vector length (bigger = more focused). Anything behind the sphere is drawn dimmer.
 - A direction is hidden when its energy-vector length is under 0.02 (silent or diffuse).
 - Elevation cues: each marker has a dashed drop-line to the horizon plane, plus a shadow line from the listener. The legend shows az/el as `L 90°  +30°`. The default camera is low (pitch 0.25 rad), because a high camera mixes front/back depth into screen height and makes elevation look wrong.
@@ -72,17 +73,16 @@ For every sample:
 
 | ID | Name | Range | Default |
 |---|---|---|---|
-| `thresh` | Threshold | 0–1 | 0.90 |
-| `ratio` | Ratio | 1–20 | 2 |
+| `threshDb` | Threshold (dB): sidechain level where steering starts | −60–0 | −30 |
+| `rangeDb` | Range (dB): dB above threshold to reach full steering | 1–48 | 12 |
 | `depth` | Depth | 0–1 | 1.0 |
-| `drive` | Drive (dB) | −12–+24 | 0 |
 | `gAtk` / `gRel` | Gain attack / release (ms) | 0.5–200 / 1–500 | 10 / 80 |
 | `aAtk` / `aRel` | Angle attack / release (ms) | 1–500 / 5–1500 | 40 / 350 |
 | `maxAz` / `maxEl` | Max rotation (deg) | 0–180 / 0–90 | 180 / 90 |
 | `push` | Push (away) vs pull | bool | true |
 | `pts` | Virtual points | 8–128 (int) | 64 |
 
-Parameters are raw `AudioParameter*` pointers added with `addParameter`. Plugin state is saved and loaded as a hand-built ValueTree/XML (`makeStateXml` / `applyStateTree`). **Adding a parameter means updating the constructor, both state functions, the editor header, the editor constructor, and `resized()`.** `savePresetToFile` / `loadPresetFromFile` exist, but nothing in the UI calls them yet.
+Parameters are raw `AudioParameter*` pointers added with `addParameter`. Plugin state is saved and loaded as a hand-built ValueTree/XML (`makeStateXml` / `applyStateTree`). **Adding a parameter means updating the constructor, both state functions, the editor header, the editor constructor (including its tooltip), and `resized()`.** Every control has a hover tooltip, set through `initSlider`'s last argument and shown by the editor's `TooltipWindow`. The old `thresh`/`ratio`/`drive` parameters (relative to the main level, with an inverted threshold) were replaced in Nov 2026; the new parameters have new IDs, so old sessions don't load 0–1 values into dB. `savePresetToFile` / `loadPresetFromFile` exist, but nothing in the UI calls them yet.
 
 ## Verified behaviour (Nov 2026)
 

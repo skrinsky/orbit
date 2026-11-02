@@ -20,32 +20,32 @@ OrbitAudioProcessor::OrbitAudioProcessor()
     using juce::ParameterID;
     using juce::NormalisableRange;
 
-    addParameter (threshold = new juce::AudioParameterFloat(
-        ParameterID{"thresh", 1}, "Threshold", NormalisableRange<float>(0.0f, 1.0f), 0.90f));   // 0.9
+    // New IDs (not "thresh"/"ratio") so old sessions don't load a 0..1 threshold into dB
+    // Float parameter whose text (shown by the host: automation lanes, generic UI)
+    // has a fixed number of decimals and a unit. step > 0 snaps values (e.g. whole ms).
+    auto makeFloat = [] (const char* id, const char* name, float lo, float hi, float step, float def,
+                         int decimals, const juce::String& unit)
+    {
+        return new juce::AudioParameterFloat (ParameterID { id, 1 }, name,
+                                              NormalisableRange<float> (lo, hi, step), def,
+                                              juce::AudioParameterFloatAttributes().withStringFromValueFunction (
+                                                  [decimals, unit] (float v, int) { return juce::String (v, decimals) + unit; }));
+    };
+    const juce::String deg = juce::String (juce::CharPointer_UTF8 (" \xc2\xb0"));
 
-    addParameter (ratio = new juce::AudioParameterFloat(
-        ParameterID{"ratio", 1}, "Ratio", NormalisableRange<float>(1.0f, 20.0f), 2.0f));       // 2
+    // New IDs (not "thresh"/"ratio") so old sessions don't load a 0..1 threshold into dB
+    addParameter (threshDb  = makeFloat ("threshDb", "Threshold (dB)", -60.0f,    0.0f, 0.0f,  -30.0f, 1, " dB"));
+    addParameter (rangeDb   = makeFloat ("rangeDb",  "Range (dB)",       1.0f,   48.0f, 0.0f,   12.0f, 1, " dB"));
+    addParameter (depth     = makeFloat ("depth",    "Depth",            0.0f,    1.0f, 0.0f,    1.0f, 2, ""));
 
-    addParameter (depth = new juce::AudioParameterFloat(
-        ParameterID{"depth", 1}, "Depth", NormalisableRange<float>(0.0f, 1.0f), 1.0f));        // 1.0
+    // Timing: whole milliseconds
+    addParameter (gainAtkMs = makeFloat ("gAtk", "Gain Atk (ms)",        1.0f,  200.0f, 1.0f,   10.0f, 0, " ms"));
+    addParameter (gainRelMs = makeFloat ("gRel", "Gain Rel (ms)",        1.0f,  500.0f, 1.0f,   80.0f, 0, " ms"));
+    addParameter (angAtkMs  = makeFloat ("aAtk", "Angle Atk (ms)",       1.0f,  500.0f, 1.0f,   40.0f, 0, " ms"));
+    addParameter (angRelMs  = makeFloat ("aRel", "Angle Rel (ms)",       5.0f, 1500.0f, 1.0f,  350.0f, 0, " ms"));
 
-    addParameter (gainAtkMs = new juce::AudioParameterFloat(
-        ParameterID{"gAtk", 1}, "Gain Atk (ms)", NormalisableRange<float>(0.5f, 200.0f), 10.0f)); // 10 ms
-
-    addParameter (gainRelMs = new juce::AudioParameterFloat(
-        ParameterID{"gRel", 1}, "Gain Rel (ms)", NormalisableRange<float>(1.0f, 500.0f), 80.0f)); // 80 ms
-
-    addParameter (angAtkMs = new juce::AudioParameterFloat(
-        ParameterID{"aAtk", 1}, "Angle Atk (ms)", NormalisableRange<float>(1.0f, 500.0f), 40.0f)); // 40 ms
-
-    addParameter (angRelMs = new juce::AudioParameterFloat(
-        ParameterID{"aRel", 1}, "Angle Rel (ms)", NormalisableRange<float>(5.0f, 1500.0f), 350.0f)); // 350 ms
-
-    addParameter (maxAzDeg = new juce::AudioParameterFloat(
-        ParameterID{"maxAz", 1}, "Max Az (deg)", NormalisableRange<float>(0.0f, 180.0f), 180.0f)); // 180°
-
-    addParameter (maxElDeg = new juce::AudioParameterFloat(
-        ParameterID{"maxEl", 1}, "Max El (deg)", NormalisableRange<float>(0.0f, 90.0f), 90.0f));  // 90°
+    addParameter (maxAzDeg  = makeFloat ("maxAz", "Max Az (deg)",        0.0f,  180.0f, 0.0f,  180.0f, 1, deg));
+    addParameter (maxElDeg  = makeFloat ("maxEl", "Max El (deg)",        0.0f,   90.0f, 0.0f,   90.0f, 1, deg));
 
     addParameter (pushMode = new juce::AudioParameterBool(
         ParameterID{"push", 1}, "Push (away)", true));  // leave as-is unless you want default OFF
@@ -53,10 +53,6 @@ OrbitAudioProcessor::OrbitAudioProcessor()
     addParameter (numPoints = new juce::AudioParameterInt(
         ParameterID{"pts", 1}, "Virtual Points", 8, kMaxPoints, 64));  // 64 virtual speakers
         
-    addParameter (driveDb = new juce::AudioParameterFloat(
-    juce::ParameterID{"drive", 1}, "Drive (dB)",
-    juce::NormalisableRange<float>(-12.0f, 24.0f),  // range
-    0.0f));                                         // default
 
 
 }
@@ -123,6 +119,9 @@ void OrbitAudioProcessor::getVizState (VizState& out) const
     out.sideMag = viz_sideMag.load();
     out.mainMag = viz_mainMag.load();
     out.scale   = viz_scale.load();
+    out.sideLevelDb = viz_sideDb.load();
+    out.threshDb    = viz_threshDb.load();
+    out.rangeDb     = viz_rangeDb.load();
     out.push    = viz_push.load();
 }
 // ===== PluginProcessor.cpp =====
@@ -148,8 +147,8 @@ namespace
 
         juce::ValueTree t ("State");
         t.setProperty ("v", 1, nullptr);
-        t.setProperty ("thresh", getF ("thresh", 0.90f), nullptr);
-        t.setProperty ("ratio",  getF ("ratio",  2.0f),  nullptr);
+        t.setProperty ("threshDb", getF ("threshDb", -30.0f), nullptr);
+        t.setProperty ("rangeDb",  getF ("rangeDb",   12.0f), nullptr);
         t.setProperty ("depth",  getF ("depth",  1.0f),  nullptr);
         t.setProperty ("gAtk",   getF ("gAtk",   10.0f), nullptr);
         t.setProperty ("gRel",   getF ("gRel",   80.0f), nullptr);
@@ -159,7 +158,6 @@ namespace
         t.setProperty ("maxEl",  getF ("maxEl",  90.0f), nullptr);
         t.setProperty ("push",   getB ("push",   true),  nullptr);
         t.setProperty ("pts",    getI ("pts",    64),    nullptr);
-        t.setProperty ("drive",  getF ("drive", 0.0f), nullptr);
 
         return t.createXml();
     }
@@ -185,9 +183,9 @@ namespace
                     i->setValueNotifyingHost (i->getNormalisableRange().convertTo0to1 ((int) t[id]));
         };
 
-        setF("thresh"); setF("ratio"); setF("depth");
+        setF("threshDb"); setF("rangeDb"); setF("depth");
         setF("gAtk");   setF("gRel");  setF("aAtk"); setF("aRel");
-        setF("maxAz");  setF("maxEl"); setB("push"); setF ("drive");
+        setF("maxAz");  setF("maxEl"); setB("push");
 
         // If "pts" changes, processBlock will notice and call updateVirtualLayout().
         setI("pts");
@@ -241,15 +239,14 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const float maxEl = juce::degreesToRadians (maxElDeg->get());
 
     const float depthVal = juce::jlimit (0.0f, 1.0f, depth->get());
-    const float thresh   = threshold->get();
-    const float ratioVal = ratio->get();
+    const float thDb     = threshDb->get();
+    const float rgDb     = juce::jmax (0.1f, rangeDb->get());
     const bool  push     = pushMode->get();
-    const float driveLin = juce::Decibels::decibelsToGain (driveDb->get());
     const int   numPts   = numActivePoints;
 
     constexpr float sqrtHalf = 0.70710678f;
     
-    float blockScale = 0, blockSideMag = 0, blockMainMag = 0;
+    float blockScale = 0, blockSideMag = 0, blockMainMag = 0, blockSideDb = -100;
     Vec3  blockSide, blockMainIn, blockMainOut, blockTarget;
 
     // --- Per-sample ---
@@ -306,18 +303,18 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         const float sideMag = Vside.norm();
         const float mainMag = Vmain.norm();
         
-        // ---- Envelope → scale (relative, level-independent) ----
-        float Erel = sumRmsSide / (sumRmsMain + 1e-12f); // side vs main
-        Erel *= driveLin;                                // DRIVE
+        // ---- Envelope -> steering amount ----
+        // Sidechain level: omni (W) RMS over ~20 ms, in dB. Its own level only,
+        // independent of how loud the main scene is.
+        sideMsW += rmsCoeff * (Sw * Sw - sideMsW);
+        const float sideDb = juce::Decibels::gainToDecibels (std::sqrt (juce::jmax (sideMsW, 0.0f)), -100.0f);
 
-        const float E01  = Erel / (Erel + 1.0f);        // squash to 0..1
-
-        const float comp = (E01 <= thresh) ? E01
-                                   : (thresh + (E01 - thresh) / juce::jmax (1.0f, ratioVal));
+        // Steering amount: 0 below the threshold, rising linearly to 1 at threshold + range
+        const float amount = juce::jlimit (0.0f, 1.0f, (sideDb - thDb) / rgDb);
 
         // Attack/Release smoothing
-        if (comp > gainEnv) gainEnv += gAtkA * (comp - gainEnv);
-        else                gainEnv += gRelA * (comp - gainEnv);
+        if (amount > gainEnv) gainEnv += gAtkA * (amount - gainEnv);
+        else                  gainEnv += gRelA * (amount - gainEnv);
 
         // Final scale (0..1)
         const float scale01 = juce::jlimit (0.0f, 1.0f, depthVal * gainEnv);
@@ -326,6 +323,7 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         blockSideMag = sideMag;
         blockMainMag = mainMag;
         blockScale   = scale01;
+        blockSideDb  = sideDb;
 
 
         // ---- Relative steering: rotate MAIN toward/away from SIDE ----
@@ -378,6 +376,9 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     viz_sideMag.store (blockSideMag);
     viz_mainMag.store (blockMainMag);
     viz_scale.store   (blockScale);
+    viz_sideDb.store  (blockSideDb);
+    viz_threshDb.store (thDb);
+    viz_rangeDb.store (rgDb);
     viz_push.store    (push);
 
 
@@ -433,6 +434,7 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 void OrbitAudioProcessor::resetInternalState()
 {
     gainEnv     = 0.0f;
+    sideMsW     = 0.0f;
     steerSmoothed = {};
 
     rmsSide.fill (0.0f);

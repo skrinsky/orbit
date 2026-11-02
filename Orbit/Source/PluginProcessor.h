@@ -66,6 +66,9 @@ public:
         Vec3  side, mainIn, mainOut, target;
         float sideMag = 0, mainMag = 0;   // energy-vector lengths (0 = diffuse/silent)
         float scale = 0;                  // steering amount 0..1
+        float sideLevelDb = -100;         // sidechain level (omni, ~20 ms RMS)
+        float threshDb = -30;             // current threshold, for the meter
+        float rangeDb = 12;               // current range, for the meter
         bool  push = true;
     };
     void getVizState (VizState& out) const;
@@ -81,12 +84,12 @@ private:
                         void store (const Vec3& v) { x.store (v.x); y.store (v.y); z.store (v.z); }
                         Vec3 load() const { return { x.load(), y.load(), z.load() }; } };
     AtomicVec3 viz_side, viz_mainIn, viz_mainOut, viz_target;
-    std::atomic<float> viz_sideMag{0}, viz_mainMag{0}, viz_scale{0};
+    std::atomic<float> viz_sideMag{0}, viz_mainMag{0}, viz_scale{0}, viz_sideDb{-100}, viz_threshDb{-30}, viz_rangeDb{12};
     std::atomic<bool>  viz_push{true};
     int lastNumPoints = 0;
     // Parameters (raw pointers are fine for MVP; APVTS later)
-    juce::AudioParameterFloat* threshold  = nullptr;  // 0..1
-    juce::AudioParameterFloat* ratio      = nullptr;  // 1..20
+    juce::AudioParameterFloat* threshDb   = nullptr;  // sidechain level where steering starts (dB)
+    juce::AudioParameterFloat* rangeDb    = nullptr;  // dB above threshold to reach full steering
     juce::AudioParameterFloat* depth      = nullptr;  // 0..1
     juce::AudioParameterFloat* gainAtkMs  = nullptr;  // ms
     juce::AudioParameterFloat* gainRelMs  = nullptr;  // ms
@@ -96,7 +99,6 @@ private:
     juce::AudioParameterFloat* maxElDeg   = nullptr;  // deg
     juce::AudioParameterBool*  pushMode   = nullptr;  // push vs pull
     juce::AudioParameterInt*   numPoints  = nullptr;  // 8..128
-    juce::AudioParameterFloat* driveDb = nullptr; // -12..+24 dB
 
 
     // Analysis/rotation state
@@ -104,7 +106,8 @@ private:
     float  rmsTauSec = 0.020f;  // ~20 ms energy window
     float  rmsCoeff  = 0.0f;
 
-    float  gainEnv = 0.0f;      // sidechain energy envelope
+    float  gainEnv = 0.0f;      // smoothed steering amount 0..1 (before depth)
+    float  sideMsW = 0.0f;      // sidechain W (omni) mean square, ~20 ms
     Vec3   steerSmoothed;       // smoothed steering rotation vector (axis * angle, radians)
 
     // Fixed-capacity storage so changing "pts" never allocates on the audio thread.

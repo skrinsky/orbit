@@ -46,6 +46,12 @@ SphereVisualizer::SphereVisualizer (OrbitAudioProcessor& p) : processor (p)
 {
     setOpaque (true);
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+    setTooltip ("Where things are, seen from behind and just above the listener (centre dot). "
+                "Orange = sidechain, ring = main scene before Orbit, cyan = main scene after Orbit, "
+                "crosshair = where Orbit is steering to. Dashed lines drop to the horizon to show height. "
+                "SC meter: sidechain level; white tick = threshold, shaded zone = Range (steering ramps up "
+                "across it, full at the faint tick). Steer = resulting steering amount. "
+                "Drag to rotate, double-click to reset.");
     startTimerHz (30);
 }
 
@@ -225,7 +231,36 @@ void SphereVisualizer::paint (juce::Graphics& g)
 
     auto inner = bounds.reduced (10.0f);
 
-    // --- Top: steering meter + mode ---
+    // --- Top: sidechain level meter with threshold tick ---
+    {
+        auto row = inner.removeFromTop (18.0f);
+        g.setFont (juce::FontOptions (12.0f));
+        g.setColour (juce::Colours::white.withAlpha (0.7f));
+        g.drawText ("SC", row.removeFromLeft (40.0f), juce::Justification::centredLeft);
+        const float db = juce::jlimit (-100.0f, 0.0f, state.sideLevelDb);
+        g.drawText (db <= -99.0f ? juce::String ("-inf dB") : juce::String (juce::roundToInt (db)) + " dB",
+                    row.removeFromRight (50.0f), juce::Justification::centredRight);
+        auto bar = row.reduced (6.0f, 5.0f);
+        auto toX = [&bar] (float d) { return bar.getX() + bar.getWidth() * juce::jlimit (0.0f, 1.0f, (d + 60.0f) / 60.0f); }; // -60..0 dB
+        // track, with the Range zone (threshold -> full steering) shaded
+        const float tx = toX (state.threshDb), fx = toX (state.threshDb + state.rangeDb);
+        g.setColour (juce::Colours::white.withAlpha (0.1f));
+        g.fillRoundedRectangle (bar, 3.0f);
+        g.setColour (kSideColour.withAlpha (0.18f));
+        g.fillRect (juce::Rectangle<float> (tx, bar.getY(), juce::jmax (1.0f, fx - tx), bar.getHeight()));
+
+        // level: dim below threshold (no effect), bright once it is steering
+        g.setColour (db > state.threshDb ? kSideColour : kSideColour.withAlpha (0.4f));
+        g.fillRoundedRectangle (bar.withRight (juce::jmax (bar.getX(), toX (db))), 3.0f);
+
+        // threshold tick (solid) and full-steering tick (faint)
+        g.setColour (juce::Colours::white);
+        g.fillRect (juce::Rectangle<float> (2.0f, bar.getHeight() + 6.0f).withCentre ({ tx, bar.getCentreY() }));
+        g.setColour (juce::Colours::white.withAlpha (0.4f));
+        g.fillRect (juce::Rectangle<float> (1.0f, bar.getHeight() + 4.0f).withCentre ({ fx, bar.getCentreY() }));
+    }
+
+    // --- Steering meter + mode ---
     auto top = inner.removeFromTop (20.0f);
     g.setFont (juce::FontOptions (12.0f));
     g.setColour (juce::Colours::white.withAlpha (0.7f));

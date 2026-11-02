@@ -15,6 +15,7 @@
 #include "PluginProcessor.h"
 
 class SphereVisualizer : public juce::Component,
+                         public  juce::SettableTooltipClient,
                          private juce::Timer
 {
 public:
