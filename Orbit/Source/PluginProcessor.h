@@ -1,16 +1,16 @@
 /*
   ==============================================================================
 
-    JUCE plugin processor for a FOA sidechain spatial rotator (MVP).
+    Orbit: FOA sidechain spatial rotator (MVP).
 
   ==============================================================================
 */
 #pragma once
 
 #include <JuceHeader.h>
-#include <vector>
+#include <array>
 #include <atomic>
-class NewProjectAudioProcessor : public juce::AudioProcessor
+class OrbitAudioProcessor : public juce::AudioProcessor
 {
 public:
     // Make Vec3 visible to the .cpp (helpers use it)
@@ -25,8 +25,8 @@ public:
     };
 
     //==============================================================================
-    NewProjectAudioProcessor();
-    ~NewProjectAudioProcessor() override;
+    OrbitAudioProcessor();
+    ~OrbitAudioProcessor() override;
 
     // AudioProcessor overrides
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
@@ -35,7 +35,7 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     // Optional helpers for file presets:
-    // in NewProjectAudioProcessor (public:)
+    // in OrbitAudioProcessor (public:)
     juce::RangedAudioParameter* findParam (const juce::String& id) const;
     void savePresetToFile (const juce::File& file);
     void loadPresetFromFile (const juce::File& file);
@@ -101,10 +101,17 @@ private:
     float  azSmoothed = 0.0f;   // radians
     float  elSmoothed = 0.0f;   // radians
 
-    std::vector<Vec3> points;                 // virtual speaker unit vectors
-    std::vector<float> rmsSide, rmsMain;      // EMA of squared samples per point
-    std::vector<float> tmpRmsSide, tmpRmsMain;// scratch RMS per sample
+    // Fixed-capacity storage so changing "pts" never allocates on the audio thread.
+    static constexpr int kMaxPoints = 128;    // must match the "pts" parameter max
+    int numActivePoints = 0;
+    std::array<Vec3,  kMaxPoints> points{};                 // virtual speaker unit vectors
+    std::array<float, kMaxPoints> rmsSide{}, rmsMain{};     // EMA of squared samples per point
+    std::array<float, kMaxPoints> tmpRmsSide{}, tmpRmsMain{};// scratch RMS per sample
+
+    // Smoothed horizontal direction of the main scene (internal X/Y), used as the
+    // reference frame for elevation tilts.
+    float mainFrameX = 0.0f, mainFrameY = 1.0f;
 
     //==============================================================================
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NewProjectAudioProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OrbitAudioProcessor)
 };

@@ -11,12 +11,12 @@
 
 #include "PluginProcessor.h"
 
-class NewProjectAudioProcessorEditor : public juce::AudioProcessorEditor,
+class OrbitAudioProcessorEditor : public juce::AudioProcessorEditor,
 private juce::Timer
 {
 public:
-    explicit NewProjectAudioProcessorEditor (NewProjectAudioProcessor& p);
-    ~NewProjectAudioProcessorEditor() override = default;
+    explicit OrbitAudioProcessorEditor (OrbitAudioProcessor& p);
+    ~OrbitAudioProcessorEditor() override = default;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -34,7 +34,7 @@ private:
                      std::unique_ptr<juce::SliderParameterAttachment>& attach);
 
     // Processor ref
-    NewProjectAudioProcessor& audioProcessor;
+    OrbitAudioProcessor& audioProcessor;
 
     // Controls
     juce::ToggleButton pushButton {"Push (away)"};
@@ -56,5 +56,5 @@ private:
     std::unique_ptr<juce::SliderParameterAttachment> gAtkA, gRelA, aAtkA, aRelA;
     std::unique_ptr<juce::SliderParameterAttachment> maxAzA, maxElA, ptsA;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NewProjectAudioProcessorEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OrbitAudioProcessorEditor)
 };

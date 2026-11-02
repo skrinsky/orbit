@@ -8,10 +8,10 @@ static void styleLabel (juce::Label& l, const juce::String& text)
     l.setMinimumHorizontalScale (0.7f);
 }
 
-NewProjectAudioProcessorEditor::NewProjectAudioProcessorEditor (NewProjectAudioProcessor& p)
+OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     : AudioProcessorEditor (&p), audioProcessor (p)
 {
-    setSize (560, 380);
+    setSize (560, 360);
 
     // Toggle
 addAndMakeVisible (pushButton);
@@ -63,7 +63,7 @@ startTimerHz (20);
 }
 
 
-void NewProjectAudioProcessorEditor::paint (juce::Graphics& g)
+void OrbitAudioProcessorEditor::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colours::black);
     g.setColour (juce::Colours::white.withAlpha (0.1f));
@@ -71,42 +71,43 @@ void NewProjectAudioProcessorEditor::paint (juce::Graphics& g)
 
     g.setColour (juce::Colours::white);
     g.setFont (16.0f);
-    g.drawText ("Orbit: Dynamic Spatial Sidechain", 12, 10, getWidth() - 24, 24, juce::Justification::centredLeft);
+    g.drawText ("Orbit", 12, 10, getWidth() - 24, 24, juce::Justification::centredLeft);
 }
 
-void NewProjectAudioProcessorEditor::resized()
+void OrbitAudioProcessorEditor::resized()
 {
-    auto hud = getLocalBounds().reduced (12).removeFromBottom (60);
+    auto area = getLocalBounds().reduced (12);
+    area.removeFromTop (28);                       // header text (drawn in paint)
+
+    // Bottom-up: debug HUD, then the push toggle on its own row, then the controls
+    auto hud = area.removeFromBottom (54);
     dbg1.setBounds (hud.removeFromTop (18));
     dbg2.setBounds (hud.removeFromTop (18));
     dbg3.setBounds (hud.removeFromTop (18));
 
-    auto area = getLocalBounds().reduced (12);
-    auto header = area.removeFromTop (28);
-    juce::ignoreUnused (header);
+    auto toggleRow = area.removeFromBottom (32);
+    pushButton.setBounds (toggleRow.removeFromLeft (200).reduced (4, 2));
 
     // Two columns of controls
     auto left  = area.removeFromLeft (area.getWidth() / 2).reduced (4);
     auto right = area.reduced (4);
 
-    auto rowH  = 28;
-    auto placeRow = [rowH] (juce::Rectangle<int>& area, juce::Component& label, juce::Component& comp)
+    const int rowH = 28;
+    auto placeRow = [rowH] (juce::Rectangle<int>& col, juce::Component& label, juce::Component& comp)
     {
-        auto row = area.removeFromTop (rowH);
-        auto lab = row.removeFromLeft (110);
-        label.setBounds (lab);
+        auto row = col.removeFromTop (rowH);
+        label.setBounds (row.removeFromLeft (110));
         comp.setBounds (row.reduced (4, 2));
-        area.removeFromTop (6); // gap
+        col.removeFromTop (6); // gap
     };
 
     // Left column
-    placeRow (left,  driveL,  driveS);   // <<< new
+    placeRow (left,  driveL,  driveS);
     placeRow (left,  threshL, threshS);
     placeRow (left,  ratioL,  ratioS);
     placeRow (left,  depthL,  depthS);
     placeRow (left,  gAtkL,   gAtkS);
     placeRow (left,  gRelL,   gRelS);
-
 
     // Right column
     placeRow (right, aAtkL,   aAtkS);
@@ -114,13 +115,9 @@ void NewProjectAudioProcessorEditor::resized()
     placeRow (right, maxAzL,  maxAzS);
     placeRow (right, maxElL,  maxElS);
     placeRow (right, ptsL,    ptsS);
-
-    // Push toggle at the bottom
-    auto bottom = area.removeFromBottom (36);
-    pushButton.setBounds (bottom.removeFromLeft (200));
 }
 
-juce::RangedAudioParameter* NewProjectAudioProcessorEditor::findParam (const juce::String& paramID)
+juce::RangedAudioParameter* OrbitAudioProcessorEditor::findParam (const juce::String& paramID)
 {
     for (auto* ap : audioProcessor.getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (ap))
@@ -130,16 +127,16 @@ juce::RangedAudioParameter* NewProjectAudioProcessorEditor::findParam (const juc
     jassertfalse; // param ID not found
     return nullptr;
 }
-void NewProjectAudioProcessorEditor::timerCallback()
+void OrbitAudioProcessorEditor::timerCallback()
 {
-    NewProjectAudioProcessor::DebugState s{};
+    OrbitAudioProcessor::DebugState s{};
     audioProcessor.getDebugState (s);
     dbg1.setText (juce::String::formatted ("Eraw: %.3f   Scale: %.3f", s.eRaw, s.scale), juce::dontSendNotification);
     dbg2.setText (juce::String::formatted ("Az: %.1f°   El: %.1f°", s.azDeg, s.elDeg), juce::dontSendNotification);
     dbg3.setText (juce::String::formatted ("Side|Main mag: %.3f | %.3f", s.sideMag, s.mainMag), juce::dontSendNotification);
 }
 
-void NewProjectAudioProcessorEditor::initSlider (juce::Slider& s, juce::Label& lbl,
+void OrbitAudioProcessorEditor::initSlider (juce::Slider& s, juce::Label& lbl,
                                                  const juce::String& name,
                                                  juce::RangedAudioParameter* p,
                                                  std::unique_ptr<juce::SliderParameterAttachment>& attach)

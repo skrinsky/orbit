@@ -1,9 +1,9 @@
 #include "PluginProcessor.h"
 #include <cmath>
-#include "PluginEditor.h"   // <-- add this
+#include "PluginEditor.h"
 //==============================================================================
 // Utility
-float NewProjectAudioProcessor::emaCoeff (float tauSeconds, double sampleRate)
+float OrbitAudioProcessor::emaCoeff (float tauSeconds, double sampleRate)
 {
     if (tauSeconds <= 0.0f) return 1.0f;
     return 1.0f - std::exp (-1.0 / (tauSeconds * sampleRate));
@@ -11,7 +11,7 @@ float NewProjectAudioProcessor::emaCoeff (float tauSeconds, double sampleRate)
 
 //==============================================================================
 // Constructor / destructor
-NewProjectAudioProcessor::NewProjectAudioProcessor()
+OrbitAudioProcessor::OrbitAudioProcessor()
 : AudioProcessor (BusesProperties()
     .withInput  ("Main In",  juce::AudioChannelSet::ambisonic (1), true)
     .withOutput ("Main Out", juce::AudioChannelSet::ambisonic (1), true)
@@ -51,7 +51,7 @@ NewProjectAudioProcessor::NewProjectAudioProcessor()
         ParameterID{"push", 1}, "Push (away)", true));  // leave as-is unless you want default OFF
 
     addParameter (numPoints = new juce::AudioParameterInt(
-        ParameterID{"pts", 1}, "Virtual Points", 8, 128, 64));  // 64 virtual speakers
+        ParameterID{"pts", 1}, "Virtual Points", 8, kMaxPoints, 64));  // 64 virtual speakers
         
     addParameter (driveDb = new juce::AudioParameterFloat(
     juce::ParameterID{"drive", 1}, "Drive (dB)",
@@ -61,34 +61,34 @@ NewProjectAudioProcessor::NewProjectAudioProcessor()
 
 }
 
-NewProjectAudioProcessor::~NewProjectAudioProcessor() = default;
+OrbitAudioProcessor::~OrbitAudioProcessor() = default;
 
 //==============================================================================
 // Identity / editor
-const juce::String NewProjectAudioProcessor::getName() const { return "DynamicSpatialSidechainFOA"; }
+const juce::String OrbitAudioProcessor::getName() const { return JucePlugin_Name; }
 
-bool NewProjectAudioProcessor::acceptsMidi() const   { return false; }
-bool NewProjectAudioProcessor::producesMidi() const  { return false; }
-bool NewProjectAudioProcessor::isMidiEffect() const  { return false; }
-double NewProjectAudioProcessor::getTailLengthSeconds() const { return 0.0; }
+bool OrbitAudioProcessor::acceptsMidi() const   { return false; }
+bool OrbitAudioProcessor::producesMidi() const  { return false; }
+bool OrbitAudioProcessor::isMidiEffect() const  { return false; }
+double OrbitAudioProcessor::getTailLengthSeconds() const { return 0.0; }
 
-juce::AudioProcessorEditor* NewProjectAudioProcessor::createEditor()
+juce::AudioProcessorEditor* OrbitAudioProcessor::createEditor()
 {
-    return new NewProjectAudioProcessorEditor (*this);
+    return new OrbitAudioProcessorEditor (*this);
 }
 
-bool NewProjectAudioProcessor::hasEditor() const { return true; }
+bool OrbitAudioProcessor::hasEditor() const { return true; }
 
 // Programs (unused)
-int NewProjectAudioProcessor::getNumPrograms()                    { return 1; }
-int NewProjectAudioProcessor::getCurrentProgram()                 { return 0; }
-void NewProjectAudioProcessor::setCurrentProgram (int)            {}
-const juce::String NewProjectAudioProcessor::getProgramName (int) { return {}; }
-void NewProjectAudioProcessor::changeProgramName (int, const juce::String&) {}
+int OrbitAudioProcessor::getNumPrograms()                    { return 1; }
+int OrbitAudioProcessor::getCurrentProgram()                 { return 0; }
+void OrbitAudioProcessor::setCurrentProgram (int)            {}
+const juce::String OrbitAudioProcessor::getProgramName (int) { return {}; }
+void OrbitAudioProcessor::changeProgramName (int, const juce::String&) {}
 
 //==============================================================================
 // Lifecycle
-void NewProjectAudioProcessor::prepareToPlay (double sampleRate, int /*samplesPerBlock*/)
+void OrbitAudioProcessor::prepareToPlay (double sampleRate, int /*samplesPerBlock*/)
 {
     sr = sampleRate;
     rmsCoeff = emaCoeff (rmsTauSec, sr);
@@ -96,10 +96,10 @@ void NewProjectAudioProcessor::prepareToPlay (double sampleRate, int /*samplesPe
     resetInternalState();
 }
 
-void NewProjectAudioProcessor::releaseResources() {}
+void OrbitAudioProcessor::releaseResources() {}
 
 #ifndef JucePlugin_PreferredChannelConfigurations
-bool NewProjectAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+bool OrbitAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto foa = juce::AudioChannelSet::ambisonic (1);
 
@@ -114,7 +114,7 @@ bool NewProjectAudioProcessor::isBusesLayoutSupported (const BusesLayout& layout
 }
 #endif
 
-void NewProjectAudioProcessor::getDebugState (DebugState& out) const
+void OrbitAudioProcessor::getDebugState (DebugState& out) const
 {
     out.eRaw    = dbg_eRaw.load();
     out.scale   = dbg_scale.load();
@@ -126,7 +126,7 @@ void NewProjectAudioProcessor::getDebugState (DebugState& out) const
 // ===== PluginProcessor.cpp =====
 namespace
 {
-    static std::unique_ptr<juce::XmlElement> makeStateXml (const NewProjectAudioProcessor& p)
+    static std::unique_ptr<juce::XmlElement> makeStateXml (const OrbitAudioProcessor& p)
     {
         auto getF = [&p](const char* id, float def) {
             if (auto* rp = p.findParam (id))
@@ -162,7 +162,7 @@ namespace
         return t.createXml();
     }
 
-    static void applyStateTree (NewProjectAudioProcessor& p, const juce::ValueTree& t)
+    static void applyStateTree (OrbitAudioProcessor& p, const juce::ValueTree& t)
     {
         auto setF = [&p,&t](const char* id) {
             if (! t.hasProperty (id)) return;
@@ -205,9 +205,10 @@ namespace {
 
 //==============================================================================
 // Core processing
-void NewProjectAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
-    if (lastNumPoints != numPoints->get()) { updateVirtualLayout(); lastNumPoints = numPoints->get(); }
+    if (lastNumPoints != numPoints->get())
+        updateVirtualLayout();   // allocation-free: rewrites fixed-size arrays in place
 
     juce::ScopedNoDenormals noDenormals;
     midi.clear();
@@ -241,6 +242,8 @@ void NewProjectAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     const float thresh   = threshold->get();
     const float ratioVal = ratio->get();
     const bool  push     = pushMode->get();
+    const float driveLin = juce::Decibels::decibelsToGain (driveDb->get());
+    const int   numPts   = numActivePoints;
 
     constexpr float sqrtHalf = 0.70710678f;
     auto wrapPi = [] (float a) { return std::atan2 (std::sin(a), std::cos(a)); };
@@ -273,27 +276,27 @@ void NewProjectAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
         // ---- Decode to virtual points & EMA RMS (unchanged) ----
         float sumRmsSide = 1e-12f, sumRmsMain = 1e-12f;
-        for (size_t i = 0; i < points.size(); ++i)
+        for (int i = 0; i < numPts; ++i)
         {
-            const auto& v = points[i];
+            const auto& v = points[(size_t) i];
             const float si = (Sw * sqrtHalf) + (Xs * v.x) + (Ys * v.y) + (Zs * v.z);
             const float mi = (Mw * sqrtHalf) + (Xm * v.x) + (Ym * v.y) + (Zm * v.z);
 
-            rmsSide[i] = rmsSide[i] + rmsCoeff * (si*si - rmsSide[i]);
-            rmsMain[i] = rmsMain[i] + rmsCoeff * (mi*mi - rmsMain[i]);
+            rmsSide[(size_t) i] = rmsSide[(size_t) i] + rmsCoeff * (si*si - rmsSide[(size_t) i]);
+            rmsMain[(size_t) i] = rmsMain[(size_t) i] + rmsCoeff * (mi*mi - rmsMain[(size_t) i]);
 
-            const float rSide = std::sqrt (juce::jmax (rmsSide[i], 0.0f));
-            const float rMain = std::sqrt (juce::jmax (rmsMain[i], 0.0f));
-            tmpRmsSide[i] = rSide;  tmpRmsMain[i] = rMain;
+            const float rSide = std::sqrt (juce::jmax (rmsSide[(size_t) i], 0.0f));
+            const float rMain = std::sqrt (juce::jmax (rmsMain[(size_t) i], 0.0f));
+            tmpRmsSide[(size_t) i] = rSide;  tmpRmsMain[(size_t) i] = rMain;
             sumRmsSide += rSide;    sumRmsMain += rMain;
         }
 
         // ---- Energy vectors ----
         Vec3 Vside{0,0,0}, Vmain{0,0,0};
-        for (size_t i = 0; i < points.size(); ++i)
+        for (int i = 0; i < numPts; ++i)
         {
-            Vside = Vside + points[i].scaled (tmpRmsSide[i] / sumRmsSide);
-            Vmain = Vmain + points[i].scaled (tmpRmsMain[i] / sumRmsMain);
+            Vside = Vside + points[(size_t) i].scaled (tmpRmsSide[(size_t) i] / sumRmsSide);
+            Vmain = Vmain + points[(size_t) i].scaled (tmpRmsMain[(size_t) i] / sumRmsMain);
         }
         auto norm = [] (const Vec3& v){ const float m = v.norm(); return (m > 1e-12f) ? v.scaled(1.0f/m) : Vec3{0,0,0}; };
         const Vec3 Vshat = norm (Vside);
@@ -302,8 +305,6 @@ void NewProjectAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         const float mainMag = Vmain.norm();
         
         // ---- Envelope → scale (relative, level-independent) ----
-        const float driveLin = juce::Decibels::decibelsToGain (driveDb->get());
-
         float Erel = sumRmsSide / (sumRmsMain + 1e-12f); // side vs main
         Erel *= driveLin;                                // DRIVE
 
@@ -347,24 +348,49 @@ void NewProjectAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         float az = juce::jlimit (-maxAz, maxAz, dAz * scale01);
         float el = juce::jlimit (-maxEl, maxEl, dEl * scale01);
 
-        // ---- Smooth & rotate (unchanged) ----
+        // ---- Smooth ----
         if (az > azSmoothed) azSmoothed += aAtkA * (az - azSmoothed); else azSmoothed += aRelA * (az - azSmoothed);
         if (el > elSmoothed) elSmoothed += aAtkA * (el - elSmoothed); else elSmoothed += aRelA * (el - elSmoothed);
 
+        // ---- Track the main scene's horizontal direction (reference frame for tilt) ----
+        // Smoothed so the tilt axis doesn't jitter; held when the main scene has no
+        // clear horizontal direction (diffuse or straight up/down).
+        {
+            const float h = std::sqrt (Vmhat.x * Vmhat.x + Vmhat.y * Vmhat.y);
+            if (h > 1e-3f)
+            {
+                mainFrameX += aAtkA * (Vmhat.x / h - mainFrameX);
+                mainFrameY += aAtkA * (Vmhat.y / h - mainFrameY);
+                const float fn = std::sqrt (mainFrameX * mainFrameX + mainFrameY * mainFrameY);
+                if (fn > 1e-6f) { mainFrameX /= fn; mainFrameY /= fn; }
+                else            { mainFrameX = 0.0f; mainFrameY = 1.0f; }
+            }
+        }
+
+        // ---- Rotate: R = Yaw(frame + az) * Tilt(el) * Yaw(-frame) ----
+        // Yawing the main direction to the front first means the elevation tilt is
+        // correct at any azimuth (a plain tilt about the L/R axis is only right for
+        // frontal sources: it inverts behind and does nothing at the sides).
+        // With el == 0 this reduces exactly to Yaw(az).
+        const float sF = -mainFrameX, cF = mainFrameY;             // sin/cos(frame az)
         const float cy = std::cos (azSmoothed), sy = std::sin (azSmoothed);
         const float cp = std::cos (elSmoothed), sp = std::sin (elSmoothed);
-        const float x1 =  cy * Xm - sy * Ym;
-        const float y1 =  sy * Xm + cy * Ym;
+        const float sFA = sF * cy + cF * sy, cFA = cF * cy - sF * sy; // sin/cos(frame + az)
+
+        const float x1 =  cF * Xm + sF * Ym;    // yaw by -frame
+        const float y1 = -sF * Xm + cF * Ym;
         const float z1 =  Zm;
-        const float x2 =  x1;
-        const float y2 =  cp * y1 - sp * z1;
+        const float y2 =  cp * y1 - sp * z1;    // tilt
         const float z2 =  sp * y1 + cp * z1;
+        const float xo =  cFA * x1 - sFA * y2;  // yaw by frame + az
+        const float yo =  sFA * x1 + cFA * y2;
+        const float zo =  z2;
 
         // ---- Write back in AmbiX order (W, Y, Z, X) ----
         mainOut.getWritePointer(0)[n] = Mw; // W
-        mainOut.getWritePointer(1)[n] = x2; // Y  (internal X = L/R)
-        mainOut.getWritePointer(2)[n] = z2; // Z
-        mainOut.getWritePointer(3)[n] = y2; // X  (internal Y = F/B)
+        mainOut.getWritePointer(1)[n] = xo; // Y  (internal X = L/R)
+        mainOut.getWritePointer(2)[n] = zo; // Z
+        mainOut.getWritePointer(3)[n] = yo; // X  (internal Y = F/B)
     }
     
     dbg_eRaw.store   (blockEraw);
@@ -379,7 +405,7 @@ void NewProjectAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
 //==============================================================================
 // State
-juce::RangedAudioParameter* NewProjectAudioProcessor::findParam (const juce::String& id) const
+juce::RangedAudioParameter* OrbitAudioProcessor::findParam (const juce::String& id) const
 {
     for (auto* p : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*>(p))
@@ -390,13 +416,13 @@ juce::RangedAudioParameter* NewProjectAudioProcessor::findParam (const juce::Str
 
 
 
-void NewProjectAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+void OrbitAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     if (auto xml = makeStateXml (*this))
         copyXmlToBinary (*xml, destData);
 }
 
-void NewProjectAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+void OrbitAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = juce::AudioProcessor::getXmlFromBinary (data, sizeInBytes))
         if (auto t = juce::ValueTree::fromXml (*xml); t.isValid())
@@ -404,13 +430,13 @@ void NewProjectAudioProcessor::setStateInformation (const void* data, int sizeIn
 }
 
 
-void NewProjectAudioProcessor::savePresetToFile (const juce::File& file)
+void OrbitAudioProcessor::savePresetToFile (const juce::File& file)
 {
     if (auto xml = makeStateXml (*this))
         file.replaceWithText (xml->toString());
 }
 
-void NewProjectAudioProcessor::loadPresetFromFile (const juce::File& file)
+void OrbitAudioProcessor::loadPresetFromFile (const juce::File& file)
 {
     if (auto xml = juce::XmlDocument::parse (file))
         if (auto t = juce::ValueTree::fromXml (*xml); t.isValid())
@@ -421,27 +447,28 @@ void NewProjectAudioProcessor::loadPresetFromFile (const juce::File& file)
 // Factory
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
-    return new NewProjectAudioProcessor();
+    return new OrbitAudioProcessor();
 }
 
-void NewProjectAudioProcessor::resetInternalState()
+void OrbitAudioProcessor::resetInternalState()
 {
     gainEnv     = 0.0f;
     azSmoothed  = 0.0f;
     elSmoothed  = 0.0f;
+    mainFrameX  = 0.0f;
+    mainFrameY  = 1.0f;
 
-    rmsSide.assign    (points.size(), 0.0f);
-    rmsMain.assign    (points.size(), 0.0f);
-    tmpRmsSide.assign (points.size(), 0.0f);
-    tmpRmsMain.assign (points.size(), 0.0f);
+    rmsSide.fill (0.0f);
+    rmsMain.fill (0.0f);
+    tmpRmsSide.fill (0.0f);
+    tmpRmsMain.fill (0.0f);
 }
 
-void NewProjectAudioProcessor::updateVirtualLayout()
+// Real-time safe: no allocation, called from processBlock when "pts" changes.
+void OrbitAudioProcessor::updateVirtualLayout()
 {
-    const int N = juce::jlimit (8, 128, numPoints->get());
-
-    points.clear();
-    points.reserve ((size_t) N);
+    const int requested = numPoints->get();
+    const int N = juce::jlimit (8, kMaxPoints, requested);
 
     if (N <= 8)
     {
@@ -453,18 +480,14 @@ void NewProjectAudioProcessor::updateVirtualLayout()
             juce::degreesToRadians ( 135.0f)
         };
 
+        size_t k = 0;
         for (int s = 0; s < 2; ++s)
         {
             const float e  = (s == 0 ?  el : -el);
             const float ce = std::cos (e);
             const float se = std::sin (e);
             for (float az : azVals)
-            {
-                const float x = ce * std::sin (az);
-                const float y = ce * std::cos (az);
-                const float z = se;
-                points.emplace_back (x, y, z);
-            }
+                points[k++] = { ce * std::sin (az), ce * std::cos (az), se };
         }
     }
     else
@@ -476,16 +499,16 @@ void NewProjectAudioProcessor::updateVirtualLayout()
             const float z   = 1.0f - 2.0f * t;
             const float r   = std::sqrt (juce::jmax (0.0f, 1.0f - z*z));
             const float phi = 2.0f * juce::MathConstants<float>::pi * (float) i / golden;
-            const float x   = r * std::sin (phi);
-            const float y   = r * std::cos (phi);
-            points.emplace_back (x, y, z);
+            points[(size_t) i] = { r * std::sin (phi), r * std::cos (phi), z };
         }
     }
 
-    // keep RMS buffers in sync with the new layout
-    rmsSide.assign    (points.size(), 0.0f);
-    rmsMain.assign    (points.size(), 0.0f);
-    tmpRmsSide.assign (points.size(), 0.0f);
-    tmpRmsMain.assign (points.size(), 0.0f);
-}
+    numActivePoints = N;
+    lastNumPoints   = requested;
 
+    // the old per-point energies refer to the old layout
+    rmsSide.fill (0.0f);
+    rmsMain.fill (0.0f);
+    tmpRmsSide.fill (0.0f);
+    tmpRmsMain.fill (0.0f);
+}
