@@ -13,6 +13,10 @@
       <FILE id="MjnQgd" name="PluginEditor.cpp" compile="1" resource="0"
             file="Source/PluginEditor.cpp"/>
       <FILE id="sWcBdT" name="PluginEditor.h" compile="0" resource="0" file="Source/PluginEditor.h"/>
+      <FILE id="Sv1zCp" name="SphereVisualizer.cpp" compile="1" resource="0"
+            file="Source/SphereVisualizer.cpp"/>
+      <FILE id="Sv2zHd" name="SphereVisualizer.h" compile="0" resource="0"
+            file="Source/SphereVisualizer.h"/>
     </GROUP>
   </MAINGROUP>
   <MODULES>

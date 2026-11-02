@@ -66,8 +66,16 @@ public:
     const juce::String getProgramName (int index) override;
     void changeProgramName (int index, const juce::String& newName) override;
 
-    struct DebugState { float eRaw, scale, azDeg, elDeg, sideMag, mainMag; };
-    void getDebugState (DebugState& out) const;
+    // Snapshot for the editor's sphere visualizer (published once per block).
+    // Directions are unit vectors in internal axes: x = left, y = front, z = up.
+    struct VizState
+    {
+        Vec3  side, mainIn, mainOut, target;
+        float sideMag = 0, mainMag = 0;   // energy-vector lengths (0 = diffuse/silent)
+        float scale = 0;                  // steering amount 0..1
+        bool  push = true;
+    };
+    void getVizState (VizState& out) const;
 
 
 private:
@@ -75,7 +83,13 @@ private:
     void updateVirtualLayout();     // rebuild virtual speaker set
     void resetInternalState();      // reset envelopes & RMS
     static float emaCoeff (float tauSeconds, double sampleRate);
-    std::atomic<float> dbg_eRaw{0}, dbg_scale{0}, dbg_az{0}, dbg_el{0}, dbg_sideMag{0}, dbg_mainMag{0};
+    // Visualizer snapshot (lock-free; a torn read just means one slightly-off frame)
+    struct AtomicVec3 { std::atomic<float> x{0}, y{0}, z{0};
+                        void store (const Vec3& v) { x.store (v.x); y.store (v.y); z.store (v.z); }
+                        Vec3 load() const { return { x.load(), y.load(), z.load() }; } };
+    AtomicVec3 viz_side, viz_mainIn, viz_mainOut, viz_target;
+    std::atomic<float> viz_sideMag{0}, viz_mainMag{0}, viz_scale{0};
+    std::atomic<bool>  viz_push{true};
     int lastNumPoints = 0;
     // Parameters (raw pointers are fine for MVP; APVTS later)
     juce::AudioParameterFloat* threshold  = nullptr;  // 0..1

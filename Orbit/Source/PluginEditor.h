@@ -1,7 +1,7 @@
 /*
   ==============================================================================
 
-    Basic UI for the FOA sidechain rotator.
+    Orbit editor: parameter sliders + 3D sphere visualizer.
 
   ==============================================================================
 */
@@ -10,9 +10,9 @@
 #include <JuceHeader.h>
 
 #include "PluginProcessor.h"
+#include "SphereVisualizer.h"
 
-class OrbitAudioProcessorEditor : public juce::AudioProcessorEditor,
-private juce::Timer
+class OrbitAudioProcessorEditor : public juce::AudioProcessorEditor
 {
 public:
     explicit OrbitAudioProcessorEditor (OrbitAudioProcessor& p);
@@ -23,9 +23,6 @@ public:
     
     
 private:
-    juce::Label dbg1, dbg2, dbg3;
-    void timerCallback() override;
-    
     // Convenience: find a parameter by ID from the processor
     juce::RangedAudioParameter* findParam (const juce::String& paramID);
 
@@ -35,6 +32,8 @@ private:
 
     // Processor ref
     OrbitAudioProcessor& audioProcessor;
+
+    SphereVisualizer sphere { audioProcessor };   // declared after audioProcessor
 
     // Controls
     juce::ToggleButton pushButton {"Push (away)"};

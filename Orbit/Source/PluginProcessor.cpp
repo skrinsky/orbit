@@ -114,14 +114,16 @@ bool OrbitAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) co
 }
 #endif
 
-void OrbitAudioProcessor::getDebugState (DebugState& out) const
+void OrbitAudioProcessor::getVizState (VizState& out) const
 {
-    out.eRaw    = dbg_eRaw.load();
-    out.scale   = dbg_scale.load();
-    out.azDeg   = juce::radiansToDegrees (dbg_az.load());
-    out.elDeg   = juce::radiansToDegrees (dbg_el.load());
-    out.sideMag = dbg_sideMag.load();
-    out.mainMag = dbg_mainMag.load();
+    out.side    = viz_side.load();
+    out.mainIn  = viz_mainIn.load();
+    out.mainOut = viz_mainOut.load();
+    out.target  = viz_target.load();
+    out.sideMag = viz_sideMag.load();
+    out.mainMag = viz_mainMag.load();
+    out.scale   = viz_scale.load();
+    out.push    = viz_push.load();
 }
 // ===== PluginProcessor.cpp =====
 namespace
@@ -248,7 +250,8 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     constexpr float sqrtHalf = 0.70710678f;
     auto wrapPi = [] (float a) { return std::atan2 (std::sin(a), std::cos(a)); };
     
-    float blockEraw=0, blockScale=0, blockSideMag=0, blockMainMag=0;
+    float blockScale = 0, blockSideMag = 0, blockMainMag = 0;
+    Vec3  blockSide, blockMainIn, blockMainOut, blockTarget;
 
     // --- Per-sample ---
         for (int n = 0; n < numSamples; ++n)
@@ -323,7 +326,6 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         // publish debug snapshot for HUD
         blockSideMag = sideMag;
         blockMainMag = mainMag;
-        blockEraw    = E01;
         blockScale   = scale01;
 
 
@@ -377,28 +379,42 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         const float cp = std::cos (elSmoothed), sp = std::sin (elSmoothed);
         const float sFA = sF * cy + cF * sy, cFA = cF * cy - sF * sy; // sin/cos(frame + az)
 
-        const float x1 =  cF * Xm + sF * Ym;    // yaw by -frame
-        const float y1 = -sF * Xm + cF * Ym;
-        const float z1 =  Zm;
-        const float y2 =  cp * y1 - sp * z1;    // tilt
-        const float z2 =  sp * y1 + cp * z1;
-        const float xo =  cFA * x1 - sFA * y2;  // yaw by frame + az
-        const float yo =  sFA * x1 + cFA * y2;
-        const float zo =  z2;
+        auto rotate = [&] (float X, float Y, float Z) -> Vec3
+        {
+            const float x1 =  cF * X + sF * Y;    // yaw by -frame
+            const float y1 = -sF * X + cF * Y;
+            const float y2 =  cp * y1 - sp * Z;   // tilt
+            const float z2 =  sp * y1 + cp * Z;
+            return { cFA * x1 - sFA * y2,         // yaw by frame + az
+                     sFA * x1 + cFA * y2,
+                     z2 };
+        };
+
+        const Vec3 o = rotate (Xm, Ym, Zm);
 
         // ---- Write back in AmbiX order (W, Y, Z, X) ----
-        mainOut.getWritePointer(0)[n] = Mw; // W
-        mainOut.getWritePointer(1)[n] = xo; // Y  (internal X = L/R)
-        mainOut.getWritePointer(2)[n] = zo; // Z
-        mainOut.getWritePointer(3)[n] = yo; // X  (internal Y = F/B)
+        mainOut.getWritePointer(0)[n] = Mw;  // W
+        mainOut.getWritePointer(1)[n] = o.x; // Y  (internal X = L/R)
+        mainOut.getWritePointer(2)[n] = o.z; // Z
+        mainOut.getWritePointer(3)[n] = o.y; // X  (internal Y = F/B)
+
+        if (n == numSamples - 1)
+        {
+            blockSide    = Vshat;
+            blockMainIn  = Vmhat;
+            blockMainOut = rotate (Vmhat.x, Vmhat.y, Vmhat.z); // rotating the field rotates its energy vector
+            blockTarget  = target;
+        }
     }
-    
-    dbg_eRaw.store   (blockEraw);
-    dbg_scale.store  (blockScale);
-    dbg_sideMag.store(blockSideMag);
-    dbg_mainMag.store(blockMainMag);
-    dbg_az.store     (azSmoothed);
-    dbg_el.store     (elSmoothed);
+
+    viz_side.store    (blockSide);
+    viz_mainIn.store  (blockMainIn);
+    viz_mainOut.store (blockMainOut);
+    viz_target.store  (blockTarget);
+    viz_sideMag.store (blockSideMag);
+    viz_mainMag.store (blockMainMag);
+    viz_scale.store   (blockScale);
+    viz_push.store    (push);
 
 
 }

@@ -11,28 +11,16 @@ static void styleLabel (juce::Label& l, const juce::String& text)
 OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     : AudioProcessorEditor (&p), audioProcessor (p)
 {
-    setSize (560, 360);
+    addAndMakeVisible (sphere);
 
     // Toggle
-addAndMakeVisible (pushButton);
-pushButton.setButtonText ("Push (away)");
-pushButton.setClickingTogglesState (true);
-pushButton.setWantsKeyboardFocus (false);
-pushButton.toFront (false);  // keep it above the labels
+    addAndMakeVisible (pushButton);
+    pushButton.setButtonText ("Push (away)");
+    pushButton.setClickingTogglesState (true);
+    pushButton.setWantsKeyboardFocus (false);
 
-if (auto* push = findParam ("push"))
-    pushA = std::make_unique<juce::ButtonParameterAttachment> (*push, pushButton);
-
-// Debug labels
-for (auto* L : { &dbg1, &dbg2, &dbg3 })
-{
-    addAndMakeVisible (*L);
-    L->setJustificationType (juce::Justification::centredLeft);
-    L->setColour (juce::Label::textColourId, juce::Colours::limegreen);
-    L->setFont (14.0f);
-    L->setInterceptsMouseClicks (false, false); // <<< important: don’t block the toggle
-}
-startTimerHz (20);
+    if (auto* push = findParam ("push"))
+        pushA = std::make_unique<juce::ButtonParameterAttachment> (*push, pushButton);
 
     // Sliders
     initSlider (threshS, threshL, "Threshold",  findParam ("thresh"), threshA);
@@ -48,18 +36,29 @@ startTimerHz (20);
     initSlider (maxAzS,  maxAzL,  "Max Az (deg)", findParam ("maxAz"), maxAzA);
     initSlider (maxElS,  maxElL,  "Max El (deg)", findParam ("maxEl"), maxElA);
     initSlider (ptsS,    ptsL,    "Virtual Points", findParam ("pts"), ptsA);
-    // Sliders (add this one first in the left column)
-
-
 
     // Nice-to-have suffixes
     gAtkS.setTextValueSuffix (" ms");
     gRelS.setTextValueSuffix (" ms");
     aAtkS.setTextValueSuffix (" ms");
     aRelS.setTextValueSuffix (" ms");
-    maxAzS.setTextValueSuffix (" °");
-    maxElS.setTextValueSuffix (" °");
-    driveS.setTextValueSuffix (" dB");   // <<< add this
+    const auto deg = juce::String (juce::CharPointer_UTF8 (" \xc2\xb0"));  // " °"
+    maxAzS.setTextValueSuffix (deg);
+    maxElS.setTextValueSuffix (deg);
+    driveS.setTextValueSuffix (" dB");
+
+    // Readable value boxes. The parameter attachment installs its own text formatter
+    // (full float precision), so replace it after the attachments exist.
+    auto setDecimals = [] (juce::Slider& s, int places)
+    {
+        s.textFromValueFunction = [places] (double v) { return juce::String (v, places); };
+        s.updateText();
+    };
+    for (auto* s : { &threshS, &ratioS, &depthS })                                setDecimals (*s, 2);
+    for (auto* s : { &driveS, &gAtkS, &gRelS, &aAtkS, &aRelS, &maxAzS, &maxElS }) setDecimals (*s, 1);
+    setDecimals (ptsS, 0);
+
+    setSize (920, 420);   // last, so resized() sees every child
 }
 
 
@@ -79,12 +78,10 @@ void OrbitAudioProcessorEditor::resized()
     auto area = getLocalBounds().reduced (12);
     area.removeFromTop (28);                       // header text (drawn in paint)
 
-    // Bottom-up: debug HUD, then the push toggle on its own row, then the controls
-    auto hud = area.removeFromBottom (54);
-    dbg1.setBounds (hud.removeFromTop (18));
-    dbg2.setBounds (hud.removeFromTop (18));
-    dbg3.setBounds (hud.removeFromTop (18));
+    // Visualizer on the right
+    sphere.setBounds (area.removeFromRight (360).withTrimmedLeft (8));
 
+    // Push toggle under the slider columns
     auto toggleRow = area.removeFromBottom (32);
     pushButton.setBounds (toggleRow.removeFromLeft (200).reduced (4, 2));
 
@@ -127,15 +124,6 @@ juce::RangedAudioParameter* OrbitAudioProcessorEditor::findParam (const juce::St
     jassertfalse; // param ID not found
     return nullptr;
 }
-void OrbitAudioProcessorEditor::timerCallback()
-{
-    OrbitAudioProcessor::DebugState s{};
-    audioProcessor.getDebugState (s);
-    dbg1.setText (juce::String::formatted ("Eraw: %.3f   Scale: %.3f", s.eRaw, s.scale), juce::dontSendNotification);
-    dbg2.setText (juce::String::formatted ("Az: %.1f°   El: %.1f°", s.azDeg, s.elDeg), juce::dontSendNotification);
-    dbg3.setText (juce::String::formatted ("Side|Main mag: %.3f | %.3f", s.sideMag, s.mainMag), juce::dontSendNotification);
-}
-
 void OrbitAudioProcessorEditor::initSlider (juce::Slider& s, juce::Label& lbl,
                                                  const juce::String& name,
                                                  juce::RangedAudioParameter* p,
