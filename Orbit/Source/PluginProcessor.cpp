@@ -45,7 +45,8 @@ OrbitAudioProcessor::OrbitAudioProcessor()
     addParameter (angRelMs  = makeFloat ("aRel", "Angle Rel (ms)",       5.0f, 1500.0f, 1.0f,  350.0f, 0, " ms"));
 
     addParameter (maxAzDeg  = makeFloat ("maxAz", "Max Az (deg)",        0.0f,  180.0f, 0.0f,  180.0f, 1, deg));
-    addParameter (maxElDeg  = makeFloat ("maxEl", "Max El (deg)",        0.0f,   90.0f, 0.0f,   90.0f, 1, deg));
+    // Up to 180: shortest-path moves over/under the head can tilt past straight up
+    addParameter (maxElDeg  = makeFloat ("maxEl", "Max El (deg)",        0.0f,  180.0f, 0.0f,  180.0f, 1, deg));
 
     addParameter (pushMode = new juce::AudioParameterBool(
         ParameterID{"push", 1}, "Push (away)", true));  // leave as-is unless you want default OFF

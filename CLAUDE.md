@@ -49,7 +49,7 @@ For every sample:
 6. **Steering** (`orbit::steerVector`): the target is the sidechain direction (pull) or its opposite (push). The plugin computes a rotation vector (axis × angle) along the **shortest great-circle path** from the main direction to the target, multiplied by `scale`. The direction of a move therefore comes only from the actual difference between main and sidechain: there is no left/right part unless they differ left/right, and straight up/down are not special.
    - **Tie**: when the target is within about 5° of directly opposite (in push mode, the sidechain on top of the main scene), the move stays in the main scene's own vertical plane, or the front/back plane if the main scene is at a pole. It goes up if one way round is clearly higher, otherwise through the front. Between 4° and 6° it blends back to the pure shortest path.
    - **Keep going**: within about 9° of a tie, if it is already moving, it keeps going the same way. Nudging the sidechain further than that still picks the way round.
-   - **Limits**: the rotation vector's vertical component (turning) is limited to ±maxAz, and its horizontal component (tilting) to maxEl (0–90°). Over-the-head moves are therefore capped at straight up.
+   - **Limits**: the rotation vector's vertical component (turning) is limited to ±maxAz, and its horizontal component (tilting) to maxEl (0–180°, default 180). With 180°, over-the-head moves can reach targets behind; setting 90° caps them at straight up.
    - **Smoothing**: the rotation vector is smoothed with angle attack while the steering grows and release while it shrinks.
 7. **Rotate the main scene** with the Rodrigues matrix of the smoothed rotation vector (`orbit::Mat3`). W passes through unchanged.
 8. At the end of each block, the last sample's directions (sidechain, main in, main out = R·main in, target), the two energy-vector lengths and the steering amount go into atomics. The editor reads them with `getVizState()`.
@@ -78,7 +78,7 @@ For every sample:
 | `depth` | Depth | 0–1 | 1.0 |
 | `gAtk` / `gRel` | Gain attack / release (ms) | 0.5–200 / 1–500 | 10 / 80 |
 | `aAtk` / `aRel` | Angle attack / release (ms) | 1–500 / 5–1500 | 40 / 350 |
-| `maxAz` / `maxEl` | Max rotation (deg) | 0–180 / 0–90 | 180 / 90 |
+| `maxAz` / `maxEl` | Max turning / tilting (deg) | 0–180 / 0–180 | 180 / 180 |
 | `push` | Push (away) vs pull | bool | true |
 | `pts` | Virtual points | 8–128 (int) | 64 |
 

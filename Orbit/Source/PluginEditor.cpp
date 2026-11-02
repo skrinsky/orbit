@@ -88,16 +88,65 @@ void OrbitAudioProcessorEditor::paint (juce::Graphics& g)
     // --- Title block ---
     const float x0 = 28.0f, cy = 42.0f;
 
-    // little orbit glyph: a tilted ring with a dot on it, around a centre dot
+    // little glyph: a sphere with two crossing orbit paths, one dot on each
+    // (orange = sidechain, cyan = main scene), matching the visualizer colours
     {
-        const juce::Colour ring (0xff34d6e8);
-        const auto c = juce::Point<float> (x0 + 16.0f, cy);
-        g.setColour (ring.withAlpha (0.55f));
-        g.drawEllipse (juce::Rectangle<float> (32.0f, 14.0f).withCentre (c), 1.6f);
-        g.setColour (juce::Colours::white.withAlpha (0.85f));
-        g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre (c));
-        g.setColour (juce::Colour (0xffff9f43));
-        g.fillEllipse (juce::Rectangle<float> (6.0f, 6.0f).withCentre ({ c.x + 13.0f, c.y - 3.5f }));
+        const auto  c = juce::Point<float> (x0 + 16.0f, cy);
+        const float r = 15.0f;
+
+        g.setColour (juce::Colours::white.withAlpha (0.22f));
+        g.drawEllipse (juce::Rectangle<float> (2 * r, 2 * r).withCentre (c), 1.0f);   // sphere
+
+        struct Orbit { float tilt, t; juce::Colour dot; };
+        const Orbit orbits[] = { { -0.55f, -0.6f, juce::Colour (0xffff9f43) },
+                                 {  0.55f,  2.3f, juce::Colour (0xff34d6e8) } };
+        juce::Point<float> dots[2];
+        for (int i = 0; i < 2; ++i)
+        {
+            const auto& o = orbits[i];
+            const auto xf = juce::AffineTransform::rotation (o.tilt).translated (c);
+            juce::Path p;
+            p.addEllipse (-r, -0.36f * r, 2 * r, 0.72f * r);
+            g.setColour (juce::Colours::white.withAlpha (0.45f));
+            g.strokePath (p, juce::PathStrokeType (1.1f), xf);
+            dots[i] = juce::Point<float> (r * std::cos (o.t), 0.36f * r * std::sin (o.t)).transformedBy (xf);
+        }
+
+        // trail from the sidechain dot to the main dot: a curve bowing outward,
+        // fading orange -> cyan, with a soft glow and a few small specks
+        {
+            const auto mid  = (dots[0] + dots[1]) * 0.5f;
+            auto       out  = mid - c;
+            out = out.getDistanceFromOrigin() > 0.01f ? out / out.getDistanceFromOrigin() : juce::Point<float> (0, -1);
+            const auto ctrl = mid + out * (0.75f * r);
+
+            juce::Path trail;
+            trail.startNewSubPath (dots[0]);
+            trail.quadraticTo (ctrl, dots[1]);
+
+            juce::ColourGradient grad (orbits[0].dot, dots[0], orbits[1].dot, dots[1], false);
+            grad.multiplyOpacity (0.25f);
+            g.setGradientFill (grad);
+            g.strokePath (trail, juce::PathStrokeType (3.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            grad.multiplyOpacity (3.4f);
+            g.setGradientFill (grad);
+            g.strokePath (trail, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+            for (float t : { 0.3f, 0.55f, 0.78f })
+            {
+                const float u = 1.0f - t;
+                const auto  q = dots[0] * (u * u) + ctrl * (2.0f * u * t) + dots[1] * (t * t);
+                const auto  sp = q + out * 2.6f;                              // just outside the curve
+                g.setColour (orbits[0].dot.interpolatedWith (orbits[1].dot, t).withAlpha (0.8f));
+                g.fillEllipse (juce::Rectangle<float> (1.6f, 1.6f).withCentre (sp));
+            }
+        }
+
+        for (int i = 0; i < 2; ++i)
+        {
+            g.setColour (orbits[i].dot);
+            g.fillEllipse (juce::Rectangle<float> (5.5f, 5.5f).withCentre (dots[i]));
+        }
     }
 
     g.setColour (juce::Colours::white);
@@ -122,10 +171,6 @@ void OrbitAudioProcessorEditor::resized()
     // Visualizer on the right
     sphere.setBounds (area.removeFromRight (360).withTrimmedLeft (8));
 
-    // Push toggle under the slider columns
-    auto toggleRow = area.removeFromBottom (32);
-    pushButton.setBounds (toggleRow.removeFromLeft (200).reduced (4, 2));
-
     // Two columns of controls, with some breathing room under the title
     area.removeFromTop (14);
     auto left  = area.removeFromLeft (area.getWidth() / 2).reduced (4);
@@ -146,6 +191,10 @@ void OrbitAudioProcessorEditor::resized()
     placeRow (left,  depthL,  depthS);
     placeRow (left,  gAtkL,   gAtkS);
     placeRow (left,  gRelL,   gRelS);
+
+    // Push toggle directly under the left column, lined up with the sliders
+    left.removeFromTop (6);
+    pushButton.setBounds (left.removeFromTop (28).withTrimmedLeft (110).reduced (4, 2));
 
     // Right column
     placeRow (right, aAtkL,   aAtkS);
