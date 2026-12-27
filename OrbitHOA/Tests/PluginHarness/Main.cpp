@@ -4,6 +4,7 @@
 //   params <path>     list a plugin's parameters (name, normalised value, text)
 //   rotation          Phase 3.2: Orbit HOA vs the IEM StereoEncoder, orders 2..7
 //   detect            Phase 4: two sidechain sources, Average vs Loudest
+//   cpu               % of one core per configuration (measure the Release build)
 //   foa               Phase 3.1 regression: Orbit HOA vs the old Orbit at 1st order
 //   all               layouts + rotation + foa
 
@@ -382,6 +383,48 @@ static void cmdDetect (juce::AudioPluginFormatManager& fm)
 }
 
 //==============================================================================
+// CPU: % of one core in real time (48 kHz, 512-sample blocks, noise input, steering on)
+static void cmdCpu (juce::AudioPluginFormatManager& fm)
+{
+    std::printf ("\n== CPU (%% of one core, 48 kHz, block 512) ==\n");
+    const int bs = 512, sr = 48000, blocks = (sr * 5) / bs;   // 5 s of audio
+    std::printf ("   main side  pts | Average | Loudest\n");
+    struct Cfg { int mo, so, pts; };
+    for (auto cfg : { Cfg { 1, 1, 64 }, Cfg { 3, 3, 64 }, Cfg { 7, 1, 64 }, Cfg { 7, 3, 64 },
+                      Cfg { 7, 7, 32 }, Cfg { 7, 7, 64 }, Cfg { 7, 7, 128 } })
+    {
+        double pct[2] {};
+        for (int mode : { 0, 1 })
+        {
+            auto p = load (fm, paths::orbitHoaVst3(), sr, bs);
+            if (! p || ! setLayout (*p, { juce::AudioChannelSet::ambisonic (cfg.mo), juce::AudioChannelSet::ambisonic (cfg.so) },
+                                     { juce::AudioChannelSet::ambisonic (cfg.mo) })) { ++failures; return; }
+            setOrbit (*p, "Virtual Points", (float) cfg.pts);
+            setOrbit (*p, "Detect", (float) mode);
+            setOrbit (*p, "Threshold (dB)", -60);
+            p->prepareToPlay (sr, bs);
+            const int nm = orbit::numChannelsForOrder (cfg.mo), ns = orbit::numChannelsForOrder (cfg.so);
+            juce::AudioBuffer<float> io (nm + ns, bs);
+            juce::MidiBuffer midi;
+            std::mt19937 rng (3);
+            std::normal_distribution<float> g (0.0f, 0.1f);
+            juce::AudioBuffer<float> noise (nm + ns, bs);
+            for (int c = 0; c < nm + ns; ++c) for (int n = 0; n < bs; ++n) noise.setSample (c, n, g (rng));
+            double busy = 0;
+            for (int b = 0; b < blocks; ++b)
+            {
+                io.makeCopyOf (noise, true);
+                const double t0 = juce::Time::getMillisecondCounterHiRes();
+                p->processBlock (io, midi);
+                busy += juce::Time::getMillisecondCounterHiRes() - t0;
+            }
+            pct[mode] = 100.0 * busy / (blocks * bs * 1000.0 / sr);
+        }
+        std::printf ("   %4d %4d %4d | %6.1f%% | %6.1f%%\n", cfg.mo, cfg.so, cfg.pts, pct[0], pct[1]);
+    }
+}
+
+//==============================================================================
 // FOA regression: the old Orbit and Orbit HOA must give the same output.
 static void cmdFoa (juce::AudioPluginFormatManager& fm)
 {
@@ -478,6 +521,7 @@ int main (int argc, char** argv)
             if (c == "rotation") cmdRotation (fm);
             if (c == "foa") cmdFoa (fm);
             if (c == "detect") cmdDetect (fm);
+            if (c == "cpu") cmdCpu (fm);
         }
         std::printf (failures == 0 ? "\nALL PASSED\n" : "\n%d FAILED\n", failures);
         return failures == 0 ? 0 : 1;
@@ -501,6 +545,7 @@ int main (int argc, char** argv)
     if (cmd == "layouts"  || cmd == "all") cmdLayouts (fm);
     if (cmd == "rotation" || cmd == "all") cmdRotation (fm);
     if (cmd == "detect"   || cmd == "all") cmdDetect (fm);
+    if (cmd == "cpu") cmdCpu (fm);
     if (cmd == "foa"      || cmd == "all") cmdFoa (fm);
 
     std::printf (failures == 0 ? "\nALL PASSED\n" : "\n%d FAILED\n", failures);
