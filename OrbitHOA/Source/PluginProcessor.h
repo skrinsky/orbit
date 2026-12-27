@@ -70,6 +70,7 @@ public:
         float threshDb = -30;             // current threshold, for the meter
         float rangeDb = 12;               // current range, for the meter
         bool  push = true;
+        int   mainOrder = 1, sideOrder = 1; // ambisonic orders of the current layout (0 = unsupported)
     };
     void getVizState (VizState& out) const;
 
@@ -86,6 +87,7 @@ private:
     AtomicVec3 viz_side, viz_mainIn, viz_mainOut, viz_target;
     std::atomic<float> viz_sideMag{0}, viz_mainMag{0}, viz_scale{0}, viz_sideDb{-100}, viz_threshDb{-30}, viz_rangeDb{12};
     std::atomic<bool>  viz_push{true};
+    std::atomic<int>   viz_mainOrder{1}, viz_sideOrder{1};
     int lastNumPoints = 0;
     // Parameters (raw pointers are fine for MVP; APVTS later)
     juce::AudioParameterFloat* threshDb   = nullptr;  // sidechain level where steering starts (dB)
@@ -109,6 +111,12 @@ private:
     float  gainEnv = 0.0f;      // smoothed steering amount 0..1 (before depth)
     float  sideMsW = 0.0f;      // sidechain W (omni) mean square, ~20 ms
     Vec3   steerSmoothed;       // smoothed steering rotation vector (axis * angle, radians)
+
+    // HOA rotation (main scene of order 2+): matrices at the last update and the next,
+    // blended per sample. rotPrev always holds the rotation for rotPrevSteer.
+    orbit::SHRotation rotPrev, rotNext, rotBlend;
+    Vec3   rotPrevSteer;
+    std::array<Vec3, orbit::kRotationBlock> steerTraj{};   // steering per sample in a sub-block
 
     // Fixed-capacity storage so changing "pts" never allocates on the audio thread.
     static constexpr int kMaxPoints = 128;    // must match the "pts" parameter max

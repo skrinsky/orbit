@@ -2,7 +2,7 @@
 
 Goal: Orbit accepts AmbiX (ACN / SN3D) input from 1st up to 7th order for both the main scene and the sidechain. It rotates the main scene correctly at its full order and can use the extra orders to find directions more precisely.
 
-Status: plan only, nothing implemented yet.
+Status (2026-12-27): Phases 0–3 done in `OrbitHOA/`, except the by-ear check (3.3) and the Reaper 64 + 64 channel check (1.5). Tests: `OrbitHOA/Tests/hoa_rotation_test.cpp` (maths) and `OrbitHOA/Tests/PluginHarness` (loads the built plugins: layouts, rotation vs the IEM StereoEncoder at orders 2–7, FOA bit-exact vs the old Orbit). Detection still uses the 1st-order part of each input; Phase 4 is next.
 
 **This is a new, separate plugin.** The existing FOA-only Orbit (`Orbit/`, plugin code `B1pt`) stays exactly as it is and keeps working until the new one is confirmed. The new plugin handles both FOA and HOA.
 

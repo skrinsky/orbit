@@ -95,19 +95,38 @@ void OrbitAudioProcessor::prepareToPlay (double sampleRate, int /*samplesPerBloc
 
 void OrbitAudioProcessor::releaseResources() {}
 
+// Ambisonic order for a channel count: (N+1)^2 channels, N = 1..kMaxOrder; else 0.
+static int orderFromNumChannels (int numChannels)
+{
+    for (int n = 1; n <= orbit::kMaxOrder; ++n)
+        if (orbit::numChannelsForOrder (n) == numChannels)
+            return n;
+    return 0;
+}
+
+// Order of a bus layout. Ambisonic sets of order 1..7 count, and so do discrete
+// sets of 4, 9, ... 64 channels (some hosts offer those instead), read as AmbiX.
+static int orderFromChannelSet (const juce::AudioChannelSet& set)
+{
+    const int amb = set.getAmbisonicOrder();
+    if (amb >= 1 && amb <= orbit::kMaxOrder)
+        return amb;
+    if (set.isDiscreteLayout())
+        return orderFromNumChannels (set.size());
+    return 0;
+}
+
 #ifndef JucePlugin_PreferredChannelConfigurations
 bool OrbitAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
-    const auto foa = juce::AudioChannelSet::ambisonic (1);
-
     const auto mainIn  = layouts.getMainInputChannelSet();
     const auto mainOut = layouts.getMainOutputChannelSet();
     const auto scIn    = layouts.getChannelSet (true, 1); // input bus 1 == sidechain
 
-    if (mainIn != foa || mainOut != foa || scIn != foa)
-        return false;
-
-    return true;
+    // Main in and out: the same order, 1..7. Sidechain: any order 1..7, independently.
+    return mainIn == mainOut
+        && orderFromChannelSet (mainIn) > 0
+        && orderFromChannelSet (scIn)   > 0;
 }
 #endif
 
@@ -124,6 +143,8 @@ void OrbitAudioProcessor::getVizState (VizState& out) const
     out.threshDb    = viz_threshDb.load();
     out.rangeDb     = viz_rangeDb.load();
     out.push    = viz_push.load();
+    out.mainOrder = viz_mainOrder.load();
+    out.sideOrder = viz_sideOrder.load();
 }
 // ===== PluginProcessor.cpp =====
 namespace
@@ -214,16 +235,26 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     juce::ScopedNoDenormals noDenormals;
     midi.clear();
 
-    auto mainIn  = getBusBuffer (buffer, true,  0); // main input (FOA)
-    auto sideIn  = getBusBuffer (buffer, true,  1); // sidechain input (FOA)
-    auto mainOut = getBusBuffer (buffer, false, 0); // main output (FOA)
+    auto mainIn  = getBusBuffer (buffer, true,  0); // main input (AmbiX, order 1..7)
+    auto sideIn  = getBusBuffer (buffer, true,  1); // sidechain input (AmbiX, order 1..7)
+    auto mainOut = getBusBuffer (buffer, false, 0); // main output (same order as main input)
 
     const int numSamples = buffer.getNumSamples();
-    if (mainIn.getNumChannels() != 4 || mainOut.getNumChannels() != 4 || sideIn.getNumChannels() != 4)
+    const int mainOrder  = orderFromNumChannels (mainIn.getNumChannels());
+    const int sideOrder  = orderFromNumChannels (sideIn.getNumChannels());
+    const int numMainCh  = mainIn.getNumChannels();
+    viz_mainOrder.store (mainOrder);
+    viz_sideOrder.store (sideOrder);
+
+    if (mainOrder == 0 || sideOrder == 0 || mainOut.getNumChannels() != numMainCh)
     {
         mainOut.makeCopyOf (mainIn, true);
         return;
     }
+
+    // HOA rotation: rotPrev must describe rotPrevSteer at this order
+    if (mainOrder > 1 && rotPrev.order != mainOrder)
+        rotPrev.set (orbit::Mat3::fromRotationVector (rotPrevSteer), mainOrder);
 
     //mainOut.clear();
 
@@ -250,8 +281,16 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     float blockScale = 0, blockSideMag = 0, blockMainMag = 0, blockSideDb = -100;
     Vec3  blockSide, blockMainIn, blockMainOut, blockTarget;
 
+    // Sub-blocks of kRotationBlock samples: the per-sample pass below does the
+    // analysis and steering (and, for a 1st-order main scene, the rotation itself);
+    // for a 2nd+ order main scene the rotation follows once the sub-block's steering
+    // is known, so no lookahead or latency is needed.
+    for (int s0 = 0; s0 < numSamples; s0 += orbit::kRotationBlock)
+    {
+    const int s1 = juce::jmin (numSamples, s0 + orbit::kRotationBlock);
+
     // --- Per-sample ---
-        for (int n = 0; n < numSamples; ++n)
+        for (int n = s0; n < s1; ++n)
     {
         // ---- Read AmbiX from the host (order: W, Y, Z, X) ----
         const float Mw = mainIn.getReadPointer(0)[n]; // W
@@ -348,8 +387,21 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         // ---- Smooth: angle attack while the steering grows, release while it shrinks ----
         const float aCoeff = (steer.norm() > steerSmoothed.norm()) ? aAtkA : aRelA;
         steerSmoothed = steerSmoothed + (steer - steerSmoothed).scaled (aCoeff);
+        steerTraj[(size_t) (n - s0)] = steerSmoothed;
 
-        // ---- Rotate ----
+        if (mainOrder > 1)
+        {
+            if (n == numSamples - 1)
+            {
+                blockSide    = Vshat;
+                blockMainIn  = Vmhat;
+                blockMainOut = orbit::Mat3::fromRotationVector (steerSmoothed).apply (Vmhat);
+                blockTarget  = target;
+            }
+            continue;   // rotated below, per sub-block
+        }
+
+        // ---- Rotate (1st order: exactly as the FOA Orbit) ----
         const auto R = orbit::Mat3::fromRotationVector (steerSmoothed);
         auto rotate = [&R] (float X, float Y, float Z) { return R.apply (X, Y, Z); };
 
@@ -368,6 +420,46 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             blockMainOut = rotate (Vmhat.x, Vmhat.y, Vmhat.z); // rotating the field rotates its energy vector
             blockTarget  = target;
         }
+    }
+
+    // ---- HOA rotation for this sub-block ----
+    if (mainOrder > 1)
+    {
+        const int len  = s1 - s0;
+        const int segs = juce::jmin (len, orbit::numRotationSegments (rotPrevSteer, steerTraj[(size_t) (len - 1)], mainOrder));
+        float in[orbit::kMaxChannels], out[orbit::kMaxChannels];
+        const float* const* inPtrs  = mainIn.getArrayOfReadPointers();
+        float* const*       outPtrs = mainOut.getArrayOfWritePointers();
+
+        int n0 = 0;
+        for (int sg = 0; sg < segs; ++sg)
+        {
+            const int n1 = (len * (sg + 1)) / segs;
+            const Vec3 segEnd = steerTraj[(size_t) (n1 - 1)];
+            rotNext.set (orbit::Mat3::fromRotationVector (segEnd), mainOrder);
+
+            const float invLen = 1.0f / (float) (n1 - n0);
+            for (int k = n0; k < n1; ++k)
+            {
+                const int n = s0 + k;
+                rotBlend.setBlend (rotPrev, rotNext, (float) (k - n0 + 1) * invLen);
+                for (int c = 0; c < numMainCh; ++c) in[c] = inPtrs[c][n];   // read all before writing (in-place buffers)
+                rotBlend.apply (in, out);
+                for (int c = 0; c < numMainCh; ++c) outPtrs[c][n] = out[c];
+            }
+
+            std::swap (rotPrev, rotNext);
+            rotPrevSteer = segEnd;
+            n0 = n1;
+        }
+    }
+    } // sub-blocks
+
+    if (mainOrder == 1)
+    {
+        // Keep the HOA state current, so a later switch to HOA starts from here
+        rotPrevSteer = steerSmoothed;
+        rotPrev.order = 0;   // forces a rebuild at the new order
     }
 
     viz_side.store    (blockSide);
@@ -437,6 +529,8 @@ void OrbitAudioProcessor::resetInternalState()
     gainEnv     = 0.0f;
     sideMsW     = 0.0f;
     steerSmoothed = {};
+    rotPrevSteer  = {};
+    rotPrev.set (orbit::Mat3 {}, 0);   // re-made at the right order on the next block
 
     rmsSide.fill (0.0f);
     rmsMain.fill (0.0f);
