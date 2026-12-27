@@ -120,6 +120,15 @@ Target in the Release build: under 5% of a core at 3rd order and under 15% at 7t
 
 ---
 
+## Extra: Learn / Auto timing (added 2026-12-27, done)
+
+Suggests Gain Atk/Rel and Angle Atk/Rel from the material (`OrbitTiming.h`, tested in `Tests/timing_test.cpp` and `OrbitHarness timing`).
+- **Measured:** sidechain hits (onset = level jumps 6 dB above the recent floor, or above the dip since the last peak; only hits reaching the threshold count): rise time, decay time (−20 dB or down to the threshold), gap between hits. Main scene: sustain (share of time within 10 dB of its recent peak).
+- **Mapping:** Gain Atk = rise / 2.3; Gain Rel = min (decay / 2.3, gap / 3); Angle Atk = Gain Atk × (2 + 6·sustain); Angle Rel = Gain Rel × (1.5 + 2.5·sustain).
+- **Learn** (button, not a parameter): listen, then set the four sliders and keep what it heard as the reference (saved with the session).
+- **Auto Timing** (parameter): effective time = slider × (suggestion now / suggestion for the reference), limited to 1/4–4×, gliding over about 1 s. It never writes the parameters. Without Learn, the first 4 hits become the reference. Off = exactly the sliders (FOA output unchanged).
+- Examples: kick over a pad → 3 / 50 / 25 / 198 ms; pad swells over drums → 130 / 362 / 400 / 704 ms; hi-hat 16ths → 2 / 16 / 15 / 62 ms.
+
 ## Risks / open questions
 
 - **Host limits:** 64 + 64 channel buses in VST3/Reaper (Phase 1 check), and AU HOA support.

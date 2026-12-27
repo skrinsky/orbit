@@ -4,6 +4,7 @@
 //   params <path>     list a plugin's parameters (name, normalised value, text)
 //   rotation          Phase 3.2: Orbit HOA vs the IEM StereoEncoder, orders 2..7
 //   detect            Phase 4: two sidechain sources, Average vs Loudest
+//   timing            Auto timing: reference capture, state round trip
 //   cpu               % of one core per configuration (measure the Release build)
 //   foa               Phase 3.1 regression: Orbit HOA vs the old Orbit at 1st order
 //   all               layouts + rotation + foa
@@ -69,7 +70,8 @@ static void setOrbit (juce::AudioPluginInstance& p, const juce::String& name, fl
         { "Gain Atk (ms)", 1, 200 },  { "Gain Rel (ms)", 1, 500 },
         { "Angle Atk (ms)", 1, 500 }, { "Angle Rel (ms)", 5, 1500 },
         { "Max Az (deg)", 0, 180 },   { "Max El (deg)", 0, 180 },
-        { "Push (away)", 0, 1 },      { "Virtual Points", 8, 128 }, { "Detect", 0, 1 } };
+        { "Push (away)", 0, 1 },      { "Virtual Points", 8, 128 }, { "Detect", 0, 1 },
+        { "Auto Timing", 0, 1 } };
     for (auto& r : ranges)
         if (name == r.n) { setNorm (p, name, (plain - r.lo) / (r.hi - r.lo)); return; }
     std::printf ("  (unknown Orbit parameter '%s')\n", name.toRawUTF8());
@@ -382,6 +384,81 @@ static void cmdDetect (juce::AudioPluginFormatManager& fm)
         }
 }
 
+// Orbit's own state XML from a hosted plugin's state. Through VST3, JUCE's host
+// wraps it: <VST3PluginState><IComponent>base64 of the plugin's state</IComponent>.
+static std::unique_ptr<juce::XmlElement> orbitStateXml (const juce::MemoryBlock& state)
+{
+    auto outer = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+    if (outer == nullptr)
+        outer = juce::parseXML (state.toString());
+    if (outer == nullptr) return {};
+    if (outer->hasTagName ("State")) return outer;
+    std::printf ("  (state wrapper: <%s>)\n", outer->getTagName().toRawUTF8());
+    if (auto* comp = outer->getChildByName ("IComponent"))
+    {
+        juce::MemoryBlock inner;
+        inner.fromBase64Encoding (comp->getAllSubText());
+        return juce::AudioProcessor::getXmlFromBinary (inner.getData(), (int) inner.getSize());
+    }
+    return {};
+}
+
+//==============================================================================
+// Auto timing: with Auto on and no Learn, the plugin takes the first hits as its
+// reference; that reference is saved with the state and restored.
+static void cmdTiming (juce::AudioPluginFormatManager& fm)
+{
+    std::printf ("\n== Auto timing: reference capture and state ==\n");
+    const int bs = 512, sr = 48000, blocks = (sr * 6) / bs;
+    auto p = load (fm, paths::orbitHoaVst3(), sr, bs);
+    if (! p) { ++failures; return; }
+    setOrbit (*p, "Auto Timing", 1);
+    setOrbit (*p, "Threshold (dB)", -40);
+    p->prepareToPlay (sr, bs);
+
+    std::mt19937 rng (4);
+    std::normal_distribution<float> g (0.0f, 1.0f);
+    juce::AudioBuffer<float> io (8, bs);
+    juce::MidiBuffer midi;
+    long n = 0;
+    for (int b = 0; b < blocks; ++b)
+    {
+        for (int i = 0; i < bs; ++i, ++n)
+        {
+            const double t = n / (double) sr, ph = std::fmod (t, 0.5);           // kick every 500 ms
+            const float kick = g (rng) * 0.5f * (float) (ph < 0.002 ? ph / 0.002 : std::exp (-(ph - 0.002) / 0.05));
+            const float pad  = g (rng) * 0.2f;
+            const float sd[4] = { kick, kick * 0.7f, 0.0f, kick * 0.7f };        // sidechain front-left
+            const float md[4] = { pad, 0.0f, 0.0f, pad };                        // main in front
+            for (int c = 0; c < 4; ++c) { io.setSample (c, i, md[c]); io.setSample (4 + c, i, sd[c]); }
+        }
+        p->processBlock (io, midi);
+    }
+    juce::MemoryBlock state;
+    p->getStateInformation (state);
+    auto xml = orbitStateXml (state);
+    if (xml == nullptr) { check (false, "state is readable XML", 0); return; }
+    const bool valid = xml->getBoolAttribute ("refValid");
+    const int hits = xml->getIntAttribute ("refHits");
+    const double gap = xml->getDoubleAttribute ("refGap"), decay = xml->getDoubleAttribute ("refDecay");
+    std::printf ("  reference: valid %d, %d hits, gap %.0f ms, decay %.0f ms, rise %.1f ms, sustain %.2f\n", valid, hits, gap, decay,
+                 xml->getDoubleAttribute ("refRise"), xml->getDoubleAttribute ("refSustain"));
+    check (valid && hits >= 4, "Auto captured a reference from the first hits", hits);
+    check (std::fabs (gap - 500.0) < 10.0, "reference gap = 500 ms", gap);
+    check (xml->getBoolAttribute ("autoTime"), "autoTime saved", 1);
+
+    // round trip into a fresh instance
+    auto q = load (fm, paths::orbitHoaVst3(), sr, bs);
+    q->setStateInformation (state.getData(), (int) state.getSize());
+    juce::MemoryBlock state2;
+    q->getStateInformation (state2);
+    auto xml2 = orbitStateXml (state2);
+    check (xml2 != nullptr && xml2->getBoolAttribute ("refValid")
+               && std::fabs (xml2->getDoubleAttribute ("refGap") - gap) < 1e-3
+               && xml2->getBoolAttribute ("autoTime"),
+           "reference and Auto restored in a new instance", xml2 ? xml2->getDoubleAttribute ("refGap") : -1);
+}
+
 //==============================================================================
 // CPU: % of one core in real time (48 kHz, 512-sample blocks, noise input, steering on)
 static void cmdCpu (juce::AudioPluginFormatManager& fm)
@@ -526,6 +603,7 @@ int main (int argc, char** argv)
             if (c == "foa") cmdFoa (fm);
             if (c == "detect") cmdDetect (fm);
             if (c == "cpu") cmdCpu (fm);
+            if (c == "timing") cmdTiming (fm);
         }
         std::printf (failures == 0 ? "\nALL PASSED\n" : "\n%d FAILED\n", failures);
         return failures == 0 ? 0 : 1;
@@ -550,6 +628,7 @@ int main (int argc, char** argv)
     if (cmd == "rotation" || cmd == "all") cmdRotation (fm);
     if (cmd == "detect"   || cmd == "all") cmdDetect (fm);
     if (cmd == "cpu") cmdCpu (fm);
+    if (cmd == "timing"   || cmd == "all") cmdTiming (fm);
     if (cmd == "foa"      || cmd == "all") cmdFoa (fm);
 
     std::printf (failures == 0 ? "\nALL PASSED\n" : "\n%d FAILED\n", failures);

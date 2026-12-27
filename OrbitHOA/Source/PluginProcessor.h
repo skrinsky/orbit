@@ -13,7 +13,9 @@
 
 #include "OrbitMath.h"
 #include "OrbitDetect.h"
-class OrbitAudioProcessor : public juce::AudioProcessor
+#include "OrbitTiming.h"
+class OrbitAudioProcessor : public juce::AudioProcessor,
+                            private juce::Timer
 {
 public:
     using Vec3 = orbit::Vec3;
@@ -72,8 +74,24 @@ public:
         float rangeDb = 12;               // current range, for the meter
         bool  push = true;
         int   mainOrder = 1, sideOrder = 1; // ambisonic orders of the current layout (0 = unsupported)
+        orbit::Timings timing;              // timing in use (the sliders, or Auto's scaled values)
+        bool  autoTiming = false;           // Auto is on and has a reference to scale from
     };
     void getVizState (VizState& out) const;
+
+    // ---- Learn (message thread) -------------------------------------------------------
+    // Learn listens to the material, then sets the four timing sliders from what it
+    // heard and keeps it as Auto's reference. See OrbitTiming.h.
+    void startLearn();
+    void stopLearn();                                  // result applied shortly after (timer)
+    bool isLearning() const        { return learnActive.load(); }
+    int  learnHitsSoFar() const    { return learnHitsLive.load(); }
+    juce::String getTimingStatus() const;              // one line for the editor
+
+    // Auto's reference (saved with the session)
+    orbit::EnvelopeStats getTimingReference() const;
+    void setTimingReference (const orbit::EnvelopeStats& s, bool valid);
+    bool hasTimingReference() const { return refValid.load(); }
 
 
 private:
@@ -103,6 +121,7 @@ private:
     juce::AudioParameterBool*  pushMode   = nullptr;  // push vs pull
     juce::AudioParameterInt*   numPoints  = nullptr;  // 8..128
     juce::AudioParameterChoice* detectMode = nullptr; // 0 = Average, 1 = Loudest
+    juce::AudioParameterBool*  autoTime   = nullptr;  // Auto timing on/off
 
 
     // Analysis/rotation state
@@ -125,6 +144,24 @@ private:
     int numActivePoints = 0;
     std::array<Vec3, kMaxPoints> points{};                  // virtual point unit vectors
     orbit::SceneDetector detSide, detMain;                  // per-scene beams, RMS, Loudest lock
+
+    // ---- Timing analysis (Learn / Auto) ----
+    void timerCallback() override;                          // applies a finished Learn
+    orbit::TimingAnalyzer timingAn;                         // audio thread only
+    orbit::Timings autoTimings;                             // Auto's smoothed values (audio thread)
+    bool   autoWasOn = false;
+    std::atomic<int>   learnCmd { 0 };                      // 1 = start, 2 = stop (UI -> audio)
+    std::atomic<bool>  learnActive { false }, learnResultReady { false };
+    std::atomic<int>   learnHitsLive { 0 };
+    std::atomic<float> learnedRise { 0 }, learnedDecay { 0 }, learnedGap { 0 }, learnedSustain { 0.5f };
+    std::atomic<int>   learnedHits { 0 };
+    std::atomic<bool>  refValid { false };                  // Auto's reference (UI writes, audio reads)
+    std::atomic<float> refRise { 0 }, refDecay { 0 }, refGap { 0 }, refSustain { 0.5f };
+    std::atomic<int>   refHits { 0 };
+    std::atomic<float> viz_gAtk { 10 }, viz_gRel { 80 }, viz_aAtk { 40 }, viz_aRel { 350 };
+    std::atomic<bool>  viz_auto { false };
+    double learnStartedMs = 0.0;                            // message thread
+    juce::String learnMessage;                              // message thread
     void configureDetectors (int mainOrder, int sideOrder); // rebuild beams for these orders
 
     //==============================================================================

@@ -70,6 +70,39 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
         detectL.setTooltip (tip);
     }
 
+    // Timing: Learn and Auto
+    addAndMakeVisible (learnButton);
+    learnButton.setClickingTogglesState (false);
+    learnButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffff9f43));
+    learnButton.onClick = [this]
+    {
+        if (audioProcessor.isLearning()) audioProcessor.stopLearn();
+        else                             audioProcessor.startLearn();
+        timerCallback();
+    };
+    learnButton.setTooltip ("Press, play a typical passage (a few hits of the sidechain over the main scene), "
+                            "then press again. Orbit sets Gain Atk/Rel and Angle Atk/Rel from what it heard: "
+                            "attack from how fast the sidechain's hits rise, release from how fast they decay "
+                            "(and back before the next hit), angle times slower for a sustained main scene. "
+                            "It also remembers the passage as Auto Timing's reference. Stops by itself after 30 s.");
+
+    addAndMakeVisible (autoButton);
+    autoButton.setWantsKeyboardFocus (false);
+    if (auto* at = findParam ("autoTime"))
+        autoA = std::make_unique<juce::ButtonParameterAttachment> (*at, autoButton);
+    autoButton.setTooltip ("Keeps adapting the timing as the material changes: when the sidechain gets "
+                           "punchier or busier than in the reference, the times get shorter, and the other way "
+                           "round (1/4 to 4x the slider values). The reference is what Learn heard, or "
+                           "without Learn the first few seconds. The sliders stay as they are; the line below "
+                           "shows the times in use.");
+
+    addAndMakeVisible (timingStatus);
+    timingStatus.setFont (juce::FontOptions (12.0f));
+    timingStatus.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.6f));
+    timingStatus.setJustificationType (juce::Justification::centredLeft);
+    timingStatus.setMinimumHorizontalScale (0.8f);
+    startTimerHz (10);
+
     // Nice-to-have suffixes
     gAtkS.setTextValueSuffix (" ms");
     gRelS.setTextValueSuffix (" ms");
@@ -249,6 +282,33 @@ void OrbitAudioProcessorEditor::resized()
     placeRow (right, maxElL,  maxElS);
     placeRow (right, ptsL,    ptsS);
     placeRow (right, detectL, detectBox);
+
+    // Timing row under both columns: [Learn] [Auto Timing]  status
+    auto timingRow = getLocalBounds().reduced (12).withTrimmedTop (76 + 14 + 7 * 34 + 8)
+                                     .withTrimmedRight (360).withHeight (28).reduced (4, 0);
+    timingRow.removeFromLeft (110);   // line up with the sliders
+    learnButton.setBounds (timingRow.removeFromLeft (80).reduced (0, 2));
+    timingRow.removeFromLeft (10);
+    autoButton.setBounds (timingRow.removeFromLeft (110));
+    auto statusArea = getLocalBounds().reduced (12).withTrimmedTop (76 + 14 + 8 * 34 + 4)
+                                      .withTrimmedRight (360).withHeight (34).reduced (4, 0).withTrimmedLeft (110);
+    timingStatus.setBounds (statusArea);
+}
+
+void OrbitAudioProcessorEditor::timerCallback()
+{
+    const bool learning = audioProcessor.isLearning();
+    learnButton.setToggleState (learning, juce::dontSendNotification);
+    learnButton.setButtonText (learning ? "Stop" : "Learn");
+
+    OrbitAudioProcessor::VizState v;
+    audioProcessor.getVizState (v);
+    juce::String text = audioProcessor.getTimingStatus();
+    if (v.autoTiming)
+        text << "\nIn use: Gain " << juce::String (v.timing.gAtk, 0) << " / " << juce::String (v.timing.gRel, 0)
+             << " ms, Angle " << juce::String (v.timing.aAtk, 0) << " / " << juce::String (v.timing.aRel, 0) << " ms";
+    if (timingStatus.getText() != text)
+        timingStatus.setText (text, juce::dontSendNotification);
 }
 
 juce::RangedAudioParameter* OrbitAudioProcessorEditor::findParam (const juce::String& paramID)

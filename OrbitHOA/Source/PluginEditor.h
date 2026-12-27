@@ -12,7 +12,8 @@
 #include "PluginProcessor.h"
 #include "SphereVisualizer.h"
 
-class OrbitAudioProcessorEditor : public juce::AudioProcessorEditor
+class OrbitAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                  private juce::Timer
 {
 public:
     explicit OrbitAudioProcessorEditor (OrbitAudioProcessor& p);
@@ -20,6 +21,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void timerCallback() override;   // Learn button state + timing status line
     
     
 private:
@@ -50,6 +52,12 @@ private:
     juce::ComboBox detectBox;   // Average / Loudest
     juce::Label    detectL;
     std::unique_ptr<juce::ComboBoxParameterAttachment> detectA;
+
+    // Timing: Learn (one-shot) and Auto (continuous)
+    juce::TextButton   learnButton { "Learn" };
+    juce::ToggleButton autoButton  { "Auto Timing" };
+    juce::Label        timingStatus;
+    std::unique_ptr<juce::ButtonParameterAttachment> autoA;
 
     // Attachments
     std::unique_ptr<juce::ButtonParameterAttachment> pushA;
