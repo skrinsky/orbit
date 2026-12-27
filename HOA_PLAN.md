@@ -1,0 +1,104 @@
+# Plan: Higher-Order Ambisonics (HOA) in Orbit
+
+Goal: Orbit accepts AmbiX (ACN / SN3D) input from 1st up to 7th order for both the main scene and the sidechain. It rotates the main scene correctly at its full order and can use the extra orders to find directions more precisely.
+
+Status: plan only, nothing implemented yet.
+
+**This is a new, separate plugin.** The existing FOA-only Orbit (`Orbit/`, plugin code `B1pt`) stays exactly as it is and keeps working until the new one is confirmed. The new plugin handles both FOA and HOA.
+
+---
+
+## Decisions (proposed defaults)
+
+| Question | Proposal | Why |
+|---|---|---|
+| Max order | **7** (64 channels) | Reaper 7.30 allows 128 channels per track, so 7th-order main + 7th-order sidechain fits exactly. |
+| Sidechain order | **Independent of the main scene**, 1st to 7th | Lets you steer a 7th-order scene with a 1st-order sidechain, and the other way round. |
+| Normalisation | **AmbiX only** (ACN order, SN3D) | Matches ambix / IEM tools. N3D or FuMa would need a converter in front of Orbit. |
+| Detector | **Two modes: Average (current) and Loudest** | Averaging is smooth but vague with several sources. Following the loudest source uses the HOA precision. |
+| Build order | Rotation first, detection second | HOA rotation is useful on its own and can be checked against real encoders before detection changes. |
+
+---
+
+## Phase 0: Separate project (small)
+
+1. Copy `Orbit/` to `OrbitHOA/`. Don't change anything in `Orbit/`.
+2. In `OrbitHOA/OrbitHOA.jucer`: name **Orbit HOA**, a new project id, an explicit plugin code **`OrbH`** (the old one is `B1pt`, derived from the old project id), and bundle ID `com.summerk.OrbitHOA`. Same manufacturer code, so both show up under the same maker in hosts.
+3. Build it and confirm that both plugins install side by side (`Orbit` and `Orbit HOA` in `~/Library/Audio/Plug-Ins/{Components,VST3}`), and that `auval -v aufx OrbH Manu` and `auval -v aufx B1pt Manu` both pass.
+
+## Phase 1: Buses and channel layouts (small)
+
+1. `isBusesLayoutSupported`: main in = main out = `ambisonic(N)` for N = 1 to 7. Sidechain = `ambisonic(M)` for M = 1 to 7, independent of N.
+2. Read `mainOrder` / `sideOrder` from the current layout in `prepareToPlay`. Store them and the channel counts `(N+1)²`.
+3. Keep the existing passthrough fallback for anything unexpected.
+4. **Default layout:** a fresh instance defaults to FOA on all buses, so in a host that doesn't negotiate layouts it behaves like the old Orbit. (Old sessions aren't affected: they use the old plugin, which isn't changed.)
+5. **Check early:** that a 64 + 64 channel VST3 bus actually instantiates in Reaper 7 (JUCE + VST3 speaker arrangements up to 7th order). Also check which orders the AU accepts; Logic is limited here.
+
+## Phase 2: HOA rotation (the hard part, medium)
+
+At 1st order, rotation is the 3×3 matrix we already have. At order *l*, the *2l+1* channels of that order mix among themselves through a *(2l+1)×(2l+1)* matrix derived from the same 3×3 rotation.
+
+1. **Matrices:** implement the real spherical-harmonic rotation recursion (Ivanic & Ruedenberg 1996, with the 1998 correction). It builds the order-*l* matrix from the order-1 and order-(l−1) matrices.
+   - Put it in `OrbitMath.h` (header-only, JUCE-free) so it can be unit-tested.
+   - Use fixed storage for up to order 7 (block sizes 1, 3, 5 … 15), so there are no allocations.
+2. **Axes:** Orbit's internal axes (x = left, y = front, z = up) map onto the AmbiX order-1 channels as Y = left, Z = up, X = front. The recursion needs the rotation expressed in that SH basis. Get this mapping right once, in one place.
+3. **Update rate:** compute the matrices every 32 samples (not once per block, whose length the host decides). Crossfade linearly per sample between the previous and new matrices to avoid zipper noise. Steering is already smoothed, so this is inaudible.
+   - A linear blend of two rotation matrices isn't exactly a rotation, which causes a slight level dip partway through. With 32-sample steps of an already-smoothed rotation the error is tiny, but Phase 3 measures it (see 3.1).
+   - **A 1st-order main scene keeps today's per-sample path** (Rodrigues 3×3 every sample), so current FOA behaviour stays exactly the same. When the main scene is 2nd order or higher, every order (1st included) uses the crossfaded matrices, so all orders rotate together.
+4. **Cost:** applying the matrices is Σ(2l+1)² multiply-adds per sample for l = 0…N: 84 at 3rd order, 680 at 7th. That's negligible. Recomputing the matrices every 32 samples is also cheap.
+5. **Normalisation:** SN3D vs N3D only scales whole orders, so it doesn't affect the rotation.
+
+## Phase 3: Verify the rotation (small–medium; do before moving on)
+
+1. **Unit test (pure maths):** encode random directions analytically up to 7th order (SN3D) and rotate them with random rotations. The result must equal the encoding of the rotated direction, with error under about 1e-4. Also check that each block stays orthogonal (R·Rᵀ = I).
+   - Crossfade test: run a fast full-steer sweep and measure the worst energy deviation of a rotated plane wave between matrix updates. It should be well under 0.1 dB; if it isn't, shorten the update interval.
+   - FOA regression: at 1st order, Orbit HOA's output must match the old Orbit plugin sample for sample (same input, same parameters). Both are installed, so the test host can load them side by side.
+2. **Against real encoders:** use the existing VST2 test host with `ambix_encoder_i2_o3` (also o5 / o7 if installed). Encode at direction *d*, rotate with Orbit, and compare channel by channel against the encoder at the rotated direction.
+3. **By ear:** in Reaper with an ambix or IEM binaural decoder, check push, pull, poles and diagonal moves at 3rd order.
+4. Move the test harnesses from the scratchpad into the repo (`Tests/`) so they can be re-run.
+
+## Phase 4: HOA direction detection (medium–large)
+
+1. **Decoder:** precompute a decode matrix [virtual points × channels] for the actual order, with per-order **max-rE weights** to keep side lobes low. Rebuild it when `pts` or the order changes, into fixed storage (128 × 64) so it stays real-time safe.
+2. **Detector modes:**
+   - **Average** (current): the energy-weighted mean direction. Smooth, but with two sources it points between them.
+   - **Loudest:** the strongest virtual point, refined between neighbouring points for sub-point precision. Add hysteresis so that two equally loud sources don't make it flip back and forth.
+3. **Virtual Points guidance:** narrower beams need denser points. As a rule of thumb, pts ≥ 2·(N+1)²: about 32 at 3rd order, 72 at 5th and 128 at 7th. Consider raising the `pts` maximum to 256.
+4. The sidechain level (threshold detector) stays on the omni W channel; no change there.
+
+## Phase 5: CPU (medium)
+
+Detection is the expensive part: 2 scenes × pts × (N+1)² multiply-adds per sample. At 7th order with 128 points that's about 16k per sample, which is too much done naively.
+
+Mitigations, in order of payoff:
+1. Run the analysis at a lower rate: the energies are already smoothed over 20 ms, so analysing every 4th–8th sample loses nothing.
+2. Do block-wise matrix multiplies with SIMD (`juce::FloatVectorOperations` or Accelerate) instead of per-sample loops.
+3. Option to use HOA detection on the sidechain only, keeping the main scene's direction at 1st order.
+
+Target in the Release build: under 5% of a core at 3rd order and under 15% at 7th. Measure with the existing CPU harness.
+
+## Phase 6: UI (small)
+
+1. Show the detected order and channel count, e.g. "3rd order · 16 ch", near the title or visualizer.
+2. Detector mode switch (Average / Loudest) with a tooltip.
+3. Virtual Points tooltip: recommend a count for the current order, and maybe show a hint when it's too low.
+4. Optional: an energy heat-map on the visualizer sphere, which would show the extra HOA resolution.
+
+## Phase 7: Docs and cleanup (small)
+
+- Update `CLAUDE.md`: the two plugins side by side, buses, rotation, detector modes, the verification results and the CPU numbers.
+- Once Orbit HOA is confirmed in real sessions, decide whether to retire the old Orbit. Not before.
+- Write down the AmbiX-only requirement in the plugin description and tooltips.
+
+---
+
+## Risks / open questions
+
+- **Host limits:** 64 + 64 channel buses in VST3/Reaper (Phase 1 check), and AU HOA support.
+- **Loudest-mode jumping** between similar sources: how much hysteresis feels right is a listening question.
+- **Channel-order mistakes** are the most likely bugs. Phase 3 is designed to catch them before anything else is built on top.
+- **CPU at 7th order:** Phase 5 may need the reduced analysis rate as the default, not an option.
+
+## Suggested order of work
+
+0 → 1 → 2 → 3 (usable HOA rotation, verified) → 4 → 5 → 6 → 7
