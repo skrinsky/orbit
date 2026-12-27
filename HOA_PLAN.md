@@ -2,7 +2,7 @@
 
 Goal: Orbit accepts AmbiX (ACN / SN3D) input from 1st up to 7th order for both the main scene and the sidechain. It rotates the main scene correctly at its full order and can use the extra orders to find directions more precisely.
 
-Status (2026-12-27): Phases 0–3 done in `OrbitHOA/`, except the by-ear check (3.3) and the Reaper 64 + 64 channel check (1.5). Tests: `OrbitHOA/Tests/hoa_rotation_test.cpp` (maths) and `OrbitHOA/Tests/PluginHarness` (loads the built plugins: layouts, rotation vs the IEM StereoEncoder at orders 2–7, FOA bit-exact vs the old Orbit). Detection still uses the 1st-order part of each input; Phase 4 is next.
+Status (2026-12-27): Phases 0–3 done in `OrbitHOA/`, except the by-ear check (3.3). The Reaper check (1.5) passed: Reaper 7.30 gives Orbit HOA 64 + 64 channels at 7th order, and it sounds right. Tests: `OrbitHOA/Tests/hoa_rotation_test.cpp` (maths) and `OrbitHOA/Tests/PluginHarness` (loads the built plugins: layouts, rotation vs the IEM StereoEncoder at orders 2–7, FOA bit-exact vs the old Orbit). Detection still uses the 1st-order part of each input; Phase 4 is next.
 
 **This is a new, separate plugin.** The existing FOA-only Orbit (`Orbit/`, plugin code `B1pt`) stays exactly as it is and keeps working until the new one is confirmed. The new plugin handles both FOA and HOA.
 
@@ -32,6 +32,7 @@ Status (2026-12-27): Phases 0–3 done in `OrbitHOA/`, except the by-ear check (
 2. Read `mainOrder` / `sideOrder` from the current layout in `prepareToPlay`. Store them and the channel counts `(N+1)²`.
 3. Keep the existing passthrough fallback for anything unexpected.
 4. **Default layout:** a fresh instance defaults to FOA on all buses, so in a host that doesn't negotiate layouts it behaves like the old Orbit. (Old sessions aren't affected: they use the old plugin, which isn't changed.)
+   - **Reaper routing that works (7th order):** the Orbit HOA track has 128 channels; plugin pins 1–64 = main, 65–128 = sidechain (Reaper's automatic mapping). Route the 64-channel sidechain source onto track channels 65–128 (e.g. map the kick's 1–64 onto 65–128). The master needs 64 channels if the decoder sits on the master.
 5. **Check early:** that a 64 + 64 channel VST3 bus actually instantiates in Reaper 7 (JUCE + VST3 speaker arrangements up to 7th order). Also check which orders the AU accepts; Logic is limited here.
 
 ## Phase 2: HOA rotation (the hard part, medium)
