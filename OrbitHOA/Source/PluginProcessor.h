@@ -84,6 +84,7 @@ public:
     // heard and keeps it as Auto's reference. See OrbitTiming.h.
     void startLearn();
     void stopLearn();                                  // result applied shortly after (timer)
+    void cancelLearn();                                // stop without changing anything
     bool isLearning() const        { return learnActive.load(); }
     int  learnHitsSoFar() const    { return learnHitsLive.load(); }
     juce::String getTimingStatus() const;              // one line for the editor
@@ -150,7 +151,7 @@ private:
     orbit::TimingAnalyzer timingAn;                         // audio thread only
     orbit::Timings autoTimings;                             // Auto's smoothed values (audio thread)
     bool   autoWasOn = false;
-    std::atomic<int>   learnCmd { 0 };                      // 1 = start, 2 = stop (UI -> audio)
+    std::atomic<int>   learnCmd { 0 };                      // 1 = start, 2 = stop, 3 = cancel (UI -> audio)
     std::atomic<bool>  learnActive { false }, learnResultReady { false };
     std::atomic<int>   learnHitsLive { 0 };
     std::atomic<float> learnedRise { 0 }, learnedDecay { 0 }, learnedGap { 0 }, learnedSustain { 0.5f };

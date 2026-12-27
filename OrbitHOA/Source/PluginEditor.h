@@ -55,8 +55,9 @@ private:
 
     // Timing: Learn (one-shot) and Auto (continuous)
     juce::TextButton   learnButton { "Learn" };
-    juce::ToggleButton autoButton  { "Auto Timing" };
+    juce::ToggleButton autoButton  { "On" };
     juce::Label        timingStatus;
+    juce::Rectangle<int> autoSection;   // framed "Auto Envelope" section (drawn in paint)
     std::unique_ptr<juce::ButtonParameterAttachment> autoA;
 
     // Attachments

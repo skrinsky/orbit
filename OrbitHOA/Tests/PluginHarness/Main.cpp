@@ -71,7 +71,7 @@ static void setOrbit (juce::AudioPluginInstance& p, const juce::String& name, fl
         { "Angle Atk (ms)", 1, 500 }, { "Angle Rel (ms)", 5, 1500 },
         { "Max Az (deg)", 0, 180 },   { "Max El (deg)", 0, 180 },
         { "Push (away)", 0, 1 },      { "Virtual Points", 8, 128 }, { "Detect", 0, 1 },
-        { "Auto Timing", 0, 1 } };
+        { "Auto Envelope", 0, 1 } };
     for (auto& r : ranges)
         if (name == r.n) { setNorm (p, name, (plain - r.lo) / (r.hi - r.lo)); return; }
     std::printf ("  (unknown Orbit parameter '%s')\n", name.toRawUTF8());
@@ -412,7 +412,7 @@ static void cmdTiming (juce::AudioPluginFormatManager& fm)
     const int bs = 512, sr = 48000, blocks = (sr * 6) / bs;
     auto p = load (fm, paths::orbitHoaVst3(), sr, bs);
     if (! p) { ++failures; return; }
-    setOrbit (*p, "Auto Timing", 1);
+    setOrbit (*p, "Auto Envelope", 1);
     setOrbit (*p, "Threshold (dB)", -40);
     p->prepareToPlay (sr, bs);
 

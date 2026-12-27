@@ -58,7 +58,7 @@ OrbitAudioProcessor::OrbitAudioProcessor()
         ParameterID{"detect", 1}, "Detect", juce::StringArray { "Average", "Loudest" }, 0));
 
     addParameter (autoTime = new juce::AudioParameterBool(
-        ParameterID{"autoTime", 1}, "Auto Timing", false));
+        ParameterID{"autoTime", 1}, "Auto Envelope", false));
 
     startTimerHz (10);   // applies a finished Learn on the message thread
         
@@ -168,6 +168,7 @@ void OrbitAudioProcessor::getVizState (VizState& out) const
 // Learn / Auto timing (message thread side)
 void OrbitAudioProcessor::startLearn()
 {
+    if (! autoTime->get()) return;   // Learn belongs to Auto Envelope
     learnMessage = {};
     learnResultReady.store (false);
     learnHitsLive.store (0);
@@ -185,9 +186,23 @@ void OrbitAudioProcessor::stopLearn()
     }
 }
 
+void OrbitAudioProcessor::cancelLearn()
+{
+    if (learnActive.load())
+    {
+        learnCmd.store (3);
+        learnActive.store (false);
+        learnResultReady.store (false);
+        learnMessage = "Learn cancelled.";
+    }
+}
+
 void OrbitAudioProcessor::timerCallback()
 {
     const double now = juce::Time::getMillisecondCounterHiRes();
+
+    if (learnActive.load() && ! autoTime->get())   // Auto Envelope switched off while learning
+        cancelLearn();
 
     if (learnActive.load())
     {
@@ -234,12 +249,11 @@ juce::String OrbitAudioProcessor::getTimingStatus() const
     if (learnActive.load())
         return learnCmd.load() == 2 ? juce::String ("Finishing...")
                                     : "Learning: " + juce::String (learnHitsLive.load()) + " hits so far. Press Learn again to finish.";
+    if (! autoTime->get())
+        return "Off: the four timing sliders are used as set.";
     juce::String s = learnMessage;
-    if (autoTime->get())
-    {
-        if (s.isNotEmpty()) s << ". ";
-        s << (refValid.load() ? "Auto is following the material." : "Auto is listening for a reference...");
-    }
+    if (s.isNotEmpty()) s << ". ";
+    s << (refValid.load() ? "Following the material." : "Listening for a reference (or press Learn)...");
     return s;
 }
 
@@ -398,6 +412,7 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     switch (learnCmd.exchange (0))
     {
         case 1: timingAn.startLearn(); break;
+        case 3: timingAn.stopLearn();  break;   // cancelled: nothing is published
         case 2:
         {
             timingAn.stopLearn();
