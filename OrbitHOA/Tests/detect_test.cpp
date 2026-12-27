@@ -113,7 +113,7 @@ int main()
     std::printf ("2. one source, error in deg (mean / max over 40 random directions)\n");
     std::printf ("   order  pts | Average mean/max | Loudest mean/max\n");
     for (int order : { 1, 2, 3, 5, 7 })
-        for (int np : { 64, 128 })
+        for (int np : { 32, 64, 128 })
         {
             const int n = makeVirtualPoints (np, pts.data());
             SceneDetector det;
@@ -132,10 +132,11 @@ int main()
 
     // ---- 3. Two sources, B 6 dB below A, 90 deg apart --------------------------------------
     std::printf ("3. two sources (B 6 dB below A, 90 deg apart): error to A, deg (mean of 20)\n");
-    std::printf ("   order | Average | Loudest\n");
+    std::printf ("   order  pts | Average | Loudest\n");
     for (int order : { 1, 2, 3, 5, 7 })
+      for (int np : { 32, 64, 128 })
     {
-        const int n = makeVirtualPoints (order >= 5 ? 128 : 64, pts.data());
+        const int n = makeVirtualPoints (np, pts.data());
         SceneDetector det;
         det.configure (pts.data(), n, order);
         double sA = 0, sL = 0;
@@ -146,8 +147,8 @@ int main()
             sA += angDeg (run (det, order, { { a, 1 }, { b, 0.5f } }, M::average, rng), a);
             sL += angDeg (run (det, order, { { a, 1 }, { b, 0.5f } }, M::loudest, rng), a);
         }
-        std::printf ("   %5d | %6.2f  | %6.2f\n", order, sA / 20, sL / 20);
-        if (order >= 3)
+        std::printf ("   %5d %4d | %6.2f  | %6.2f\n", order, n, sA / 20, sL / 20);
+        if (order >= 3 && np >= 64)
         {
             char buf[96]; std::snprintf (buf, sizeof buf, "order %d: Loudest finds A within 5 deg", order);
             check (sL / 20 < 5.0, buf, sL / 20);

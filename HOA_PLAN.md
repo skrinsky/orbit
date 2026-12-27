@@ -74,6 +74,26 @@ At 1st order, rotation is the 3×3 matrix we already have. At order *l*, the *2l
 - **At 1st order Loudest falls back to Average:** the beams are too wide to separate sources, and the lock jittered (186 jumps in 2 s with two equal sources).
 - `pts` stays at max 128: that's the 2·(N+1)² guideline at 7th order.
 
+**Accuracy vs CPU (2026-12-27, Release build, before Phase 5).** Same order on both scenes. CPU = % of one core at 48 kHz (`OrbitHarness cpu`). Error = mean degrees off: "1 src" = a single source, "2 src" = the louder of two sources 90° apart, the other 6 dB down (`detect_test`).
+
+| Order | Pts | Avg CPU | Avg 1 src | Avg 2 src | Loudest CPU | Loudest 1 src | Loudest 2 src |
+|---|---|---|---|---|---|---|---|
+| 1 | 32 | 1.4% | 0.6° | 17° | (= Average) | | |
+| 1 | 64 | 2.0% | 0.3° | 17° | (= Average) | | |
+| 1 | 128 | 3.2% | 0.1° | 17° | (= Average) | | |
+| 2 | 32 | 1.5% | 0.7° | 17° | 6.1% | 0.8° | 2.0° |
+| 2 | 64 | 2.1% | 0.2° | 18° | 11.0% | 0.5° | 2.0° |
+| 2 | 128 | 3.3% | 0.1° | 17° | 19.5% | 0.3° | 2.4° |
+| 3 | 32 | 1.6% | 0.6° | 18° | 6.1% | 1.1° | 1.0° |
+| 3 | 64 | 2.3% | 0.2° | 18° | 9.7% | 0.4° | 0.4° |
+| 3 | 128 | 3.5% | 0.1° | 17° | 16.9% | 0.2° | 0.2° |
+| 5 | 32 | 2.4% | 0.7° | 17° | 9.1% | 1.6° | 1.7° |
+| 5 | 64 | 3.0% | 0.3° | 18° | 14.2% | 0.5° | 0.5° |
+| 5 | 128 | 4.3% | 0.1° | 17° | 24.7% | 0.2° | 0.2° |
+| 7 | 32 | 4.3% | 0.6° | 17° | 14.2% | 4.0° | 5.9° |
+| 7 | 64 | 4.6% | 0.3° | 18° | 22.6% | 0.9° | 1.0° |
+| 7 | 128 | 5.8% | 0.1° | 17° | 39.7% | 0.3° | 0.3° |
+
 ## Phase 5: CPU (medium)
 
 Detection is the expensive part: 2 scenes × pts × (N+1)² multiply-adds per sample. At 7th order with 128 points that's about 16k per sample, which is too much done naively.

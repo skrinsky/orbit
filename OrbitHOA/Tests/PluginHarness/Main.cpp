@@ -390,8 +390,12 @@ static void cmdCpu (juce::AudioPluginFormatManager& fm)
     const int bs = 512, sr = 48000, blocks = (sr * 5) / bs;   // 5 s of audio
     std::printf ("   main side  pts | Average | Loudest\n");
     struct Cfg { int mo, so, pts; };
-    for (auto cfg : { Cfg { 1, 1, 64 }, Cfg { 3, 3, 64 }, Cfg { 7, 1, 64 }, Cfg { 7, 3, 64 },
-                      Cfg { 7, 7, 32 }, Cfg { 7, 7, 64 }, Cfg { 7, 7, 128 } })
+    for (auto cfg : { Cfg { 1, 1, 32 }, Cfg { 1, 1, 64 }, Cfg { 1, 1, 128 },
+                      Cfg { 2, 2, 32 }, Cfg { 2, 2, 64 }, Cfg { 2, 2, 128 },
+                      Cfg { 3, 3, 32 }, Cfg { 3, 3, 64 }, Cfg { 3, 3, 128 },
+                      Cfg { 5, 5, 32 }, Cfg { 5, 5, 64 }, Cfg { 5, 5, 128 },
+                      Cfg { 7, 7, 32 }, Cfg { 7, 7, 64 }, Cfg { 7, 7, 128 },
+                      Cfg { 7, 1, 64 }, Cfg { 7, 3, 64 } })
     {
         double pct[2] {};
         for (int mode : { 0, 1 })
