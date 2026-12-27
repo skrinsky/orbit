@@ -90,11 +90,40 @@ static void autoToggle()
     check (std::fabs (rel2 - rel1) < 0.15f * rel1, "second on: same adapted release as before off", rel2);
 }
 
+// Auto on -> off -> move Angle Rel -> on: the new slider value must show up
+static void sliderWhileOff()
+{
+    std::printf ("\n== Auto on -> off -> Angle Rel 350 -> 1000 -> on ==\n");
+    OrbitAudioProcessor p;
+    p.setPlayConfigDetails (8, 4, 48000.0, 512);
+    p.prepareToPlay (48000.0, 512);
+    param (p, "threshDb")->setValueNotifyingHost (param (p, "threshDb")->convertTo0to1 (-40.0f));
+    auto* autoP = param (p, "autoTime");
+    auto* aRel  = param (p, "aRel");
+    Feeder f { p };
+    OrbitAudioProcessor::VizState v;
+
+    autoP->setValueNotifyingHost (1.0f);
+    f.run (6.0);  report (p, "on", v);
+    const float before = v.timing.aRel;
+
+    autoP->setValueNotifyingHost (0.0f);
+    f.run (1.0);
+    aRel->setValueNotifyingHost (aRel->convertTo0to1 (1000.0f));
+    f.run (1.0);  report (p, "off, Angle Rel -> 1000", v);
+
+    autoP->setValueNotifyingHost (1.0f);
+    f.run (0.2);  report (p, "on again, 0.2 s", v);
+    f.run (4.0);  report (p, "on again, 4.2 s", v);
+    check (v.timing.aRel > before * 2.0f, "on again: Angle Rel in use follows the new slider (x 1000/350)", v.timing.aRel / before);
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     const juce::String cmd = argc > 1 ? argv[1] : "all";
     if (cmd == "autoToggle" || cmd == "all") autoToggle();
+    if (cmd == "sliderWhileOff" || cmd == "all") sliderWhileOff();
     std::printf (failures == 0 ? "\nALL PASSED\n" : "\n%d FAILED\n", failures);
     return failures == 0 ? 0 : 1;
 }
