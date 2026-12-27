@@ -124,11 +124,15 @@ Target in the Release build: under 5% of a core at 3rd order and under 15% at 7t
 
 Suggests Gain Atk/Rel and Angle Atk/Rel from the material (`OrbitTiming.h`, tested in `Tests/timing_test.cpp` and `OrbitHarness timing`).
 - **Measured:** sidechain hits (onset = level jumps 6 dB above the recent floor, or above the dip since the last peak; only hits reaching the threshold count): rise time, decay time (−20 dB or down to the threshold), gap between hits. Main scene: sustain (share of time within 10 dB of its recent peak).
-- **Mapping:** Gain Atk = rise / 2.3; Gain Rel = min (decay / 2.3, gap / 3); Angle Atk = Gain Atk × (2 + 6·sustain); Angle Rel = Gain Rel × (1.5 + 2.5·sustain).
+- **Decay** is the full decay: until −40 dB or back at the level before the hit (or the next hit).
+- **Hold (ms)** parameter (0–2000, default 0 = no hold, exactly the old behaviour): the steering stays at its peak this long after the sidechain peaks, then releases. A clear new rise restarts it.
+- **Mapping:** Gain Atk = rise / 2.3; Angle Atk = Gain Atk × (2 + 6·sustain). If there's room to swing back before the next hit (gap − decay ≥ 80 ms and ≥ ¼ gap): Hold = decay, Angle Rel = room / 3 × (0.6 + 0.4·sustain), Gain Rel = Angle Rel / 2. Otherwise (fast tempo, long decays) it stays out until the next hit: Hold = 1.25 × gap, Gain Rel = decay / 2.3, Angle Rel = Gain Rel × (1.5 + 2.5·sustain).
+- **Learn** finishes by itself after 8 hits or 10 s of audio (counted in audio, so it can be started before pressing play; 60 s wall-clock safety net).
 - UI: an **Auto Envelope** section (on/off, Learn, status line). Learn only works while Auto Envelope is on; switching it off cancels a Learn in progress. Off = the sliders exactly as set.
 - **Learn** (button, not a parameter): listen, then set the four sliders and keep what it heard as the reference (saved with the session).
 - **Auto Envelope** (parameter `autoTime`, first called Auto Timing): effective time = slider × (suggestion now / suggestion for the reference), limited to 1/4–4×, gliding over about 1 s. It never writes the parameters. Without Learn, the first 4 hits become the reference. Off = exactly the sliders (FOA output unchanged).
-- Examples: kick over a pad → 3 / 50 / 25 / 198 ms; pad swells over drums → 130 / 362 / 400 / 704 ms; hi-hat 16ths → 2 / 16 / 15 / 62 ms.
+- Examples (Gain Atk / Gain Rel / Hold / Angle Atk / Angle Rel): kick every 500 ms over a pad → 3 / 45 / 227 / 25 / 91 ms (out for the decay, back before the next kick); hi-hat 16ths → 2 / 31 / 156 / 15 / 123 ms (stays out); short kick every second → 2 / 155 / 71 / 18 / 310 ms.
+- Processor tests (`OrbitProcTest`): Auto on/off/on, a slider moved while off, Learn finishing by itself, Hold keeping the steering out for the decay.
 
 ## Risks / open questions
 

@@ -52,8 +52,8 @@ static EnvelopeStats analyse (Env side, Env main, double seconds, bool learn, Ti
 static void print (const char* name, const EnvelopeStats& s, const Timings& t)
 {
     std::printf ("%s\n   heard: %d hits, rise %.1f ms, decay %.0f ms, gap %.0f ms, main sustain %.2f\n"
-                 "   -> Gain Atk %.0f, Gain Rel %.0f, Angle Atk %.0f, Angle Rel %.0f ms\n",
-                 name, s.hits, s.riseMs, s.decayMs, s.gapMs, s.sustain, t.gAtk, t.gRel, t.aAtk, t.aRel);
+                 "   -> Gain Atk %.0f, Gain Rel %.0f, Hold %.0f, Angle Atk %.0f, Angle Rel %.0f ms\n",
+                 name, s.hits, s.riseMs, s.decayMs, s.gapMs, s.sustain, t.gAtk, t.gRel, t.hold, t.aAtk, t.aRel);
 }
 
 int main()
@@ -67,7 +67,8 @@ int main()
     check (kickStats.hits >= 10, "kick: hits counted", kickStats.hits);
     check (kickStats.riseMs < 10, "kick: rise is short (ms)", kickStats.riseMs);
     check (kickStats.decayMs > 200 && kickStats.decayMs < 260, "kick: full decay (-40 dB) ~230 ms", kickStats.decayMs);
-    check (kick.gRel > 80, "kick: release follows the whole decay (ms)", kick.gRel);
+    check (std::fabs (kick.hold - kickStats.decayMs) < 1.0f, "kick: holds for the whole decay", kick.hold);
+    check (kickStats.decayMs + 3.0f * kick.aRel <= 500.0f + 1.0f, "kick: hold + swing back fits before the next hit", kickStats.decayMs + 3.0f * kick.aRel);
     check (std::fabs (kickStats.gapMs - 500) < 10, "kick: gap 500 ms", kickStats.gapMs);
     check (kickStats.sustain > 0.9f, "pad main: sustained", kickStats.sustain);
     check (kick.gAtk <= 5, "kick: fast gain attack", kick.gAtk);
@@ -86,13 +87,19 @@ int main()
     const auto hat = timingsFromStats (hatStats);
     print ("3. hi-hat 16ths over a pad", hatStats, hat);
     check (std::fabs (hatStats.gapMs - 125) < 5, "hats: gap 125 ms", hatStats.gapMs);
-    check (hat.gRel <= 125.0f / 2.3f + 1, "hats: back (90%) before the next hit", hat.gRel);
+    check (hat.hold >= 125.0f, "hats: too fast to swing back -> stays out until the next hit", hat.hold);
 
     // 4. Long-decay hits every 250 ms: the gap, not the decay, limits the release
     const auto busyStats = analyse (hits (0.002, 0.3, 0.25), steady (0.3f), 6.0, true, a);
     const auto busy = timingsFromStats (busyStats);
     print ("4. long hits every 250 ms", busyStats, busy);
-    check (busy.gRel <= 250.0f / 2.3f + 1, "busy: still ringing at the next hit -> release fits the gap", busy.gRel);
+    check (busy.hold >= 250.0f, "busy: still ringing at the next hit -> stays out", busy.hold);
+
+    // 4b. Short kick (decay ~70 ms) every 1 s: hold through the decay, swing back well before the next
+    const auto slowStats = analyse (hits (0.002, 0.015, 1.0), steady (0.3f), 8.0, true, a);
+    const auto slow = timingsFromStats (slowStats);
+    print ("4b. short kick every second", slowStats, slow);
+    check (slow.hold < 200.0f, "slow tempo: hold = the decay, not the whole gap", slow.hold);
 
     // 5. Quiet hits below the threshold don't count
     const auto quietStats = analyse (hits (0.002, 0.05, 0.5, 0.003f), steady (0.3f), 4.0, true, a);

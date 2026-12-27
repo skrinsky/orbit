@@ -89,6 +89,9 @@ public:
     int  learnHitsSoFar() const    { return learnHitsLive.load(); }
     juce::String getTimingStatus() const;              // one line for the editor
 
+    static constexpr int    kLearnHits    = 8;         // Learn finishes by itself after this many hits
+    static constexpr double kLearnSeconds = 10.0;      // ... or after this much audio, whichever comes first
+
     // Auto's reference (saved with the session)
     orbit::EnvelopeStats getTimingReference() const;
     void setTimingReference (const orbit::EnvelopeStats& s, bool valid);
@@ -115,6 +118,7 @@ private:
     juce::AudioParameterFloat* depth      = nullptr;  // 0..1
     juce::AudioParameterFloat* gainAtkMs  = nullptr;  // ms
     juce::AudioParameterFloat* gainRelMs  = nullptr;  // ms
+    juce::AudioParameterFloat* holdMs     = nullptr;  // ms: steering stays at its peak this long
     juce::AudioParameterFloat* angAtkMs   = nullptr;  // ms
     juce::AudioParameterFloat* angRelMs   = nullptr;  // ms
     juce::AudioParameterFloat* maxAzDeg   = nullptr;  // deg
@@ -131,6 +135,9 @@ private:
     float  rmsCoeff  = 0.0f;
 
     float  gainEnv = 0.0f;      // smoothed steering amount 0..1 (before depth)
+    float  heldAmount = 0.0f;   // steering amount with Hold applied
+    float  holdMinSince = 0.0f; // lowest amount since the hold started (to spot a new hit)
+    int    holdCounter = 0;     // samples of hold left
     float  sideMsW = 0.0f;      // sidechain W (omni) mean square, ~20 ms
     Vec3   steerSmoothed;       // smoothed steering rotation vector (axis * angle, radians)
 
@@ -154,12 +161,14 @@ private:
     std::atomic<int>   learnCmd { 0 };                      // 1 = start, 2 = stop, 3 = cancel (UI -> audio)
     std::atomic<bool>  learnActive { false }, learnResultReady { false };
     std::atomic<int>   learnHitsLive { 0 };
+    std::atomic<double> learnAudioSeconds { 0.0 };          // audio heard since Learn started
+    double learnSamples = 0.0;                              // audio thread
     std::atomic<float> learnedRise { 0 }, learnedDecay { 0 }, learnedGap { 0 }, learnedSustain { 0.5f };
     std::atomic<int>   learnedHits { 0 };
     std::atomic<bool>  refValid { false };                  // Auto's reference (UI writes, audio reads)
     std::atomic<float> refRise { 0 }, refDecay { 0 }, refGap { 0 }, refSustain { 0.5f };
     std::atomic<int>   refHits { 0 };
-    std::atomic<float> viz_gAtk { 10 }, viz_gRel { 80 }, viz_aAtk { 40 }, viz_aRel { 350 };
+    std::atomic<float> viz_gAtk { 10 }, viz_gRel { 80 }, viz_aAtk { 40 }, viz_aRel { 350 }, viz_hold { 0 };
     std::atomic<bool>  viz_auto { false };
     double learnStartedMs = 0.0;                            // message thread
     juce::String learnMessage;                              // message thread

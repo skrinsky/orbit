@@ -41,12 +41,12 @@ private:
     juce::ToggleButton pushButton {"Push (away)"};
 
     juce::Slider threshS, rangeS, depthS;
-    juce::Slider gAtkS, gRelS, aAtkS, aRelS;
+    juce::Slider gAtkS, gRelS, holdS, aAtkS, aRelS;
     juce::Slider maxAzS, maxElS, ptsS;
 
 
     juce::Label  threshL, rangeL, depthL;
-    juce::Label  gAtkL, gRelL, aAtkL, aRelL;
+    juce::Label  gAtkL, gRelL, holdL, aAtkL, aRelL;
     juce::Label  maxAzL, maxElL, ptsL;
 
     juce::ComboBox detectBox;   // Average / Loudest
@@ -63,7 +63,7 @@ private:
     // Attachments
     std::unique_ptr<juce::ButtonParameterAttachment> pushA;
     std::unique_ptr<juce::SliderParameterAttachment> threshA, rangeA, depthA;
-    std::unique_ptr<juce::SliderParameterAttachment> gAtkA, gRelA, aAtkA, aRelA;
+    std::unique_ptr<juce::SliderParameterAttachment> gAtkA, gRelA, holdA, aAtkA, aRelA;
     std::unique_ptr<juce::SliderParameterAttachment> maxAzA, maxElA, ptsA;
 
     // Shows the hover explanations (setTooltip on each control)

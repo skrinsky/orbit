@@ -13,15 +13,22 @@
       - How sustained the main scene is (0 = short hits with gaps, 1 = steady):
         the share of time its level stays within 10 dB of its recent peak.
 
-    How that becomes timing (all EMA time constants, ms):
+    How that becomes timing (attack/release are EMA time constants, ms):
       Gain Atk   = rise / 2.3        (an EMA reaches 90% after 2.3 time constants)
-      Gain Rel   = decay / 2.3       steering is ~90% back when the sidechain has
-                                     faded (a hit cut short by the next one has a
-                                     short decay, so busy material still recovers)
       Angle Atk  = Gain Atk * (2 + 6 * sustain)
-      Angle Rel  = Gain Rel * (1.5 + 2.5 * sustain)
                    moving a sustained scene fast is audible (a swoosh); moves in
                    the gaps of a percussive scene are not
+      Hold / release: the steering stays out while the sidechain decays, then
+      swings back -- if there's room before the next hit:
+        room left = gap - decay
+        enough room (>= 80 ms and >= 1/4 of the gap):
+          Hold = decay, Angle Rel = room / 3 * (0.6 + 0.4 * sustain)  (back by the
+          next hit; a percussive main scene a bit sooner), Gain Rel = Angle Rel / 2
+        not enough (fast tempo / long decays): don't swing back and forth;
+          Hold = 1.25 x gap (stay out until the next hit), releases from the decay
+          (used when the hits stop): Gain Rel = decay / 2.3,
+          Angle Rel = Gain Rel * (1.5 + 2.5 * sustain)
+        gap unknown: Hold = decay, releases from the decay as above
 
     Two uses (see PluginProcessor):
       Learn: collect for a while, then set the sliders from what was heard and
@@ -39,7 +46,7 @@
 
 namespace orbit
 {
-    struct Timings { float gAtk = 10, gRel = 80, aAtk = 40, aRel = 350; };
+    struct Timings { float gAtk = 10, gRel = 80, aAtk = 40, aRel = 350, hold = 0; };
 
     /** What was heard: medians over recent hits, and the main scene's sustain. */
     struct EnvelopeStats
@@ -56,13 +63,31 @@ namespace orbit
     inline Timings timingsFromStats (const EnvelopeStats& s)
     {
         Timings t;
-        t.gAtk = clampf (s.riseMs / 2.3f, 1.0f, 200.0f);
-        t.gRel = clampf (s.decayMs / 2.3f, 1.0f, 500.0f);
         const float sus = clampf (s.sustain, 0.0f, 1.0f);
+        t.gAtk = clampf (s.riseMs / 2.3f, 1.0f, 200.0f);
         t.aAtk = clampf (t.gAtk * (2.0f + 6.0f * sus), 1.0f, 500.0f);
-        t.aRel = clampf (t.gRel * (1.5f + 2.5f * sus), 5.0f, 1500.0f);
+
+        const float room = s.gapMs - s.decayMs;
+        if (s.gapMs > 0.0f && room >= 80.0f && room >= 0.25f * s.gapMs)
+        {
+            // hold through the decay, then be back by the next hit
+            t.hold = s.decayMs;
+            t.aRel = room / 3.0f * (0.6f + 0.4f * sus);
+            t.gRel = t.aRel * 0.5f;
+        }
+        else
+        {
+            // no room to swing back in between (or no rhythm): stay out until the next hit
+            t.hold = s.gapMs > 0.0f ? 1.25f * s.gapMs : s.decayMs;   // a bit past the next hit, which restarts it
+            t.gRel = s.decayMs / 2.3f;
+            t.aRel = t.gRel * (1.5f + 2.5f * sus);
+        }
+        t.gRel = clampf (t.gRel, 1.0f, 500.0f);
+        t.aRel = clampf (t.aRel, 5.0f, 1500.0f);
+        t.hold = clampf (t.hold, 0.0f, 2000.0f);
         t.gAtk = std::round (t.gAtk); t.gRel = std::round (t.gRel);   // the sliders use whole ms
         t.aAtk = std::round (t.aAtk); t.aRel = std::round (t.aRel);
+        t.hold = std::round (t.hold);
         return t;
     }
 
@@ -70,8 +95,11 @@ namespace orbit
     inline Timings autoScale (const Timings& sliders, const Timings& now, const Timings& ref)
     {
         auto f = [] (float n, float r) { return clampf (n / std::fmax (r, 1e-3f), 0.25f, 4.0f); };
-        return { sliders.gAtk * f (now.gAtk, ref.gAtk), sliders.gRel * f (now.gRel, ref.gRel),
-                 sliders.aAtk * f (now.aAtk, ref.aAtk), sliders.aRel * f (now.aRel, ref.aRel) };
+        Timings t { sliders.gAtk * f (now.gAtk, ref.gAtk), sliders.gRel * f (now.gRel, ref.gRel),
+                    sliders.aAtk * f (now.aAtk, ref.aAtk), sliders.aRel * f (now.aRel, ref.aRel),
+                    sliders.hold * f (now.hold, ref.hold) };
+        t.hold = clampf (t.hold, 0.0f, 2000.0f);
+        return t;
     }
 
     /** Fixed-size ring of the last N values, with a median. */

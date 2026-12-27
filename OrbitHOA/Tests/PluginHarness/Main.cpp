@@ -71,7 +71,7 @@ static void setOrbit (juce::AudioPluginInstance& p, const juce::String& name, fl
         { "Angle Atk (ms)", 1, 500 }, { "Angle Rel (ms)", 5, 1500 },
         { "Max Az (deg)", 0, 180 },   { "Max El (deg)", 0, 180 },
         { "Push (away)", 0, 1 },      { "Virtual Points", 8, 128 }, { "Detect", 0, 1 },
-        { "Auto Envelope", 0, 1 } };
+        { "Auto Envelope", 0, 1 }, { "Hold (ms)", 0, 2000 } };
     for (auto& r : ranges)
         if (name == r.n) { setNorm (p, name, (plain - r.lo) / (r.hi - r.lo)); return; }
     std::printf ("  (unknown Orbit parameter '%s')\n", name.toRawUTF8());

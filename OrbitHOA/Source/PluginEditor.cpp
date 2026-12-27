@@ -39,6 +39,12 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
                 "How quickly the steering amount rises when the sidechain gets louder.");
     initSlider (gRelS,   gRelL,   "Gain Rel (ms)",  findParam ("gRel"), gRelA,
                 "How quickly the steering amount falls back when the sidechain gets quieter.");
+    initSlider (holdS,   holdL,   "Hold (ms)",      findParam ("hold"), holdA,
+                "After the sidechain peaks, keep the steering fully out this long (for example while "
+                "the sidechain decays), then let it swing back with the release times. 0 = no hold: "
+                "the steering follows the sidechain's level down. Auto Envelope / Learn set it from "
+                "the sidechain's decay, or to the gap between hits when there's no time to swing back "
+                "before the next one.");
     initSlider (aAtkS,   aAtkL,   "Angle Atk (ms)", findParam ("aAtk"), aAtkA,
                 "How quickly the main scene physically swings toward its new position. "
                 "Smooths the motion on top of Gain Atk.");
@@ -80,12 +86,14 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
         else                             audioProcessor.startLearn();
         timerCallback();
     };
-    learnButton.setTooltip ("Press, play a typical passage (a few hits of the sidechain over the main scene), "
-                            "then press Stop. Orbit sets Gain Atk/Rel and Angle Atk/Rel from what it heard: "
-                            "attack from how fast the sidechain's hits rise, release from how long they take to "
-                            "decay, angle times slower for a sustained main scene. It also keeps the passage as "
-                            "the reference Auto Envelope adapts from. Only hits above the threshold count. "
-                            "Stops by itself after 30 s. Turn Auto Envelope on to use it.");
+    learnButton.setTooltip ("Press and play a typical passage (sidechain hits over the main scene). Learn "
+                            "finishes by itself after 8 hits above the threshold or 10 s of audio, or press Stop. "
+                            "It sets the timing from what it heard: attack from how fast the sidechain's hits rise; "
+                            "Hold from how long they take to decay, so the scene stays out until the sound has "
+                            "faded, then swings back in time for the next hit; if the hits come too fast for that, "
+                            "it stays out until the next hit instead. Angle times are slower for a sustained main "
+                            "scene. It also keeps the passage as the reference Auto Envelope adapts from. Only hits "
+                            "above the threshold count. Turn Auto Envelope on to use it.");
 
     addAndMakeVisible (autoButton);
     autoButton.setWantsKeyboardFocus (false);
@@ -108,6 +116,7 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     // Nice-to-have suffixes
     gAtkS.setTextValueSuffix (" ms");
     gRelS.setTextValueSuffix (" ms");
+    holdS.setTextValueSuffix (" ms");
     aAtkS.setTextValueSuffix (" ms");
     aRelS.setTextValueSuffix (" ms");
     const auto deg = juce::String (juce::CharPointer_UTF8 (" \xc2\xb0"));  // " °"
@@ -125,9 +134,9 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     };
     setDecimals (depthS, 2);
     for (auto* s : { &threshS, &rangeS, &maxAzS, &maxElS })                       setDecimals (*s, 1);
-    for (auto* s : { &gAtkS, &gRelS, &aAtkS, &aRelS, &ptsS })                     setDecimals (*s, 0);
+    for (auto* s : { &gAtkS, &gRelS, &holdS, &aAtkS, &aRelS, &ptsS })             setDecimals (*s, 0);
 
-    setSize (920, 470);   // last, so resized() sees every child
+    setSize (920, 504);   // last, so resized() sees every child
 }
 
 
@@ -282,6 +291,7 @@ void OrbitAudioProcessorEditor::resized()
     placeRow (left,  depthL,  depthS);
     placeRow (left,  gAtkL,   gAtkS);
     placeRow (left,  gRelL,   gRelS);
+    placeRow (left,  holdL,   holdS);
 
     // Push toggle directly under the left column, lined up with the sliders
     left.removeFromTop (6);
@@ -297,7 +307,7 @@ void OrbitAudioProcessorEditor::resized()
 
     // "Auto Envelope" section under both columns: header (drawn in paint), then
     // [On] [Learn]  status
-    autoSection = getLocalBounds().reduced (12).withTrimmedTop (76 + 14 + 7 * 34)
+    autoSection = getLocalBounds().reduced (12).withTrimmedTop (76 + 14 + 8 * 34)
                                   .withTrimmedRight (360).withHeight (96).reduced (8, 0);
     auto inner = autoSection.reduced (10, 6);
     inner.removeFromTop (18);                                    // header text
@@ -320,6 +330,7 @@ void OrbitAudioProcessorEditor::timerCallback()
     juce::String text = audioProcessor.getTimingStatus();
     if (v.autoTiming)
         text << "\nIn use: Gain " << juce::String (v.timing.gAtk, 0) << " / " << juce::String (v.timing.gRel, 0)
+             << " ms, Hold " << juce::String (v.timing.hold, 0)
              << " ms, Angle " << juce::String (v.timing.aAtk, 0) << " / " << juce::String (v.timing.aRel, 0) << " ms";
     if (timingStatus.getText() != text)
         timingStatus.setText (text, juce::dontSendNotification);
