@@ -53,6 +53,9 @@ OrbitAudioProcessor::OrbitAudioProcessor()
 
     addParameter (numPoints = new juce::AudioParameterInt(
         ParameterID{"pts", 1}, "Virtual Points", 8, kMaxPoints, 64));  // 64 virtual speakers
+
+    addParameter (detectMode = new juce::AudioParameterChoice(
+        ParameterID{"detect", 1}, "Detect", juce::StringArray { "Average", "Loudest" }, 0));
         
 
 
@@ -180,6 +183,8 @@ namespace
         t.setProperty ("maxEl",  getF ("maxEl",  90.0f), nullptr);
         t.setProperty ("push",   getB ("push",   true),  nullptr);
         t.setProperty ("pts",    getI ("pts",    64),    nullptr);
+        if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p.findParam ("detect")))
+            t.setProperty ("detect", c->getIndex(), nullptr);
 
         return t.createXml();
     }
@@ -211,6 +216,10 @@ namespace
 
         // If "pts" changes, processBlock will notice and call updateVirtualLayout().
         setI("pts");
+
+        if (t.hasProperty ("detect"))
+            if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p.findParam ("detect")))
+                c->setValueNotifyingHost (c->convertTo0to1 ((float) (int) t["detect"]));
     }
 }
 
@@ -274,10 +283,19 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const float thDb     = threshDb->get();
     const float rgDb     = juce::jmax (0.1f, rangeDb->get());
     const bool  push     = pushMode->get();
-    const int   numPts   = numActivePoints;
+    const auto  mode     = detectMode->getIndex() == 1 ? orbit::SceneDetector::Mode::loudest
+                                                       : orbit::SceneDetector::Mode::average;
 
-    constexpr float sqrtHalf = 0.70710678f;
-    
+    if (detMain.getOrder() != mainOrder || detSide.getOrder() != sideOrder)
+        configureDetectors (mainOrder, sideOrder);   // allocation-free
+    detMain.setMode (mode);
+    detSide.setMode (mode);
+
+    const int numSideCh = sideIn.getNumChannels();
+    const float* const* sidePtrs = sideIn.getArrayOfReadPointers();
+    const float* const* mainPtrs = mainIn.getArrayOfReadPointers();
+    float sideX[orbit::kMaxChannels], mainX[orbit::kMaxChannels];
+
     float blockScale = 0, blockSideMag = 0, blockMainMag = 0, blockSideDb = -100;
     Vec3  blockSide, blockMainIn, blockMainOut, blockTarget;
 
@@ -298,10 +316,7 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         const float Mz = mainIn.getReadPointer(2)[n]; // Z = Up/Down
         const float Mx = mainIn.getReadPointer(3)[n]; // X = Front/Back
 
-        const float Sw = sideIn.getReadPointer(0)[n];
-        const float Sy = sideIn.getReadPointer(1)[n];
-        const float Sz = sideIn.getReadPointer(2)[n];
-        const float Sx = sideIn.getReadPointer(3)[n];
+        const float Sw = sideIn.getReadPointer(0)[n];   // sidechain level uses its W
 
         // ---- Map AmbiX -> internal axes used by our math ----
         // internal: X = left/right, Y = front/back, Z = up/down
@@ -309,39 +324,19 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         const float Ym = Mx;  // AmbiX X -> internal Y
         const float Zm = Mz;
 
-        const float Xs = Sy;  // AmbiX Y -> internal X
-        const float Ys = Sx;  // AmbiX X -> internal Y
-        const float Zs = Sz;
 
-        // ---- Decode to virtual points & EMA RMS (unchanged) ----
-        float sumRmsSide = 1e-12f, sumRmsMain = 1e-12f;
-        for (int i = 0; i < numPts; ++i)
-        {
-            const auto& v = points[(size_t) i];
-            const float si = (Sw * sqrtHalf) + (Xs * v.x) + (Ys * v.y) + (Zs * v.z);
-            const float mi = (Mw * sqrtHalf) + (Xm * v.x) + (Ym * v.y) + (Zm * v.z);
+        // ---- Detection: decode each scene to the virtual points, per-point RMS ----
+        // (Average: the FOA Orbit's 1st-order beams, at any order; Loudest at 2nd+
+        // order: max-rE beams at the scene's full order; see OrbitDetect.h)
+        for (int c = 0; c < numSideCh; ++c) sideX[c] = sidePtrs[c][n];
+        for (int c = 0; c < numMainCh; ++c) mainX[c] = mainPtrs[c][n];
+        detSide.push (sideX);
+        detMain.push (mainX);
 
-            rmsSide[(size_t) i] = rmsSide[(size_t) i] + rmsCoeff * (si*si - rmsSide[(size_t) i]);
-            rmsMain[(size_t) i] = rmsMain[(size_t) i] + rmsCoeff * (mi*mi - rmsMain[(size_t) i]);
-
-            const float rSide = std::sqrt (juce::jmax (rmsSide[(size_t) i], 0.0f));
-            const float rMain = std::sqrt (juce::jmax (rmsMain[(size_t) i], 0.0f));
-            tmpRmsSide[(size_t) i] = rSide;  tmpRmsMain[(size_t) i] = rMain;
-            sumRmsSide += rSide;    sumRmsMain += rMain;
-        }
-
-        // ---- Energy vectors ----
-        Vec3 Vside{0,0,0}, Vmain{0,0,0};
-        for (int i = 0; i < numPts; ++i)
-        {
-            Vside = Vside + points[(size_t) i].scaled (tmpRmsSide[(size_t) i] / sumRmsSide);
-            Vmain = Vmain + points[(size_t) i].scaled (tmpRmsMain[(size_t) i] / sumRmsMain);
-        }
-        auto norm = [] (const Vec3& v){ const float m = v.norm(); return (m > 1e-12f) ? v.scaled(1.0f/m) : Vec3{0,0,0}; };
-        const Vec3 Vshat = norm (Vside);
-        const Vec3 Vmhat = norm (Vmain);
-        const float sideMag = Vside.norm();
-        const float mainMag = Vmain.norm();
+        const Vec3 Vshat = detSide.direction();
+        const Vec3 Vmhat = detMain.direction();
+        const float sideMag = detSide.energyVector().norm();
+        const float mainMag = detMain.energyVector().norm();
         
         // ---- Envelope -> steering amount ----
         // Sidechain level: omni (W) RMS over ~20 ms, in dB. Its own level only,
@@ -532,57 +527,28 @@ void OrbitAudioProcessor::resetInternalState()
     rotPrevSteer  = {};
     rotPrev.set (orbit::Mat3 {}, 0);   // re-made at the right order on the next block
 
-    rmsSide.fill (0.0f);
-    rmsMain.fill (0.0f);
-    tmpRmsSide.fill (0.0f);
-    tmpRmsMain.fill (0.0f);
+    detMain.setRmsCoeff (rmsCoeff);
+    detSide.setRmsCoeff (rmsCoeff);
+    detMain.reset();
+    detSide.reset();
 }
 
 // Real-time safe: no allocation, called from processBlock when "pts" changes.
 void OrbitAudioProcessor::updateVirtualLayout()
 {
     const int requested = numPoints->get();
-    const int N = juce::jlimit (8, kMaxPoints, requested);
-
-    if (N <= 8)
-    {
-        const float el = juce::degreesToRadians (35.0f);
-        const float azVals[4] = {
-            juce::degreesToRadians (-135.0f),
-            juce::degreesToRadians ( -45.0f),
-            juce::degreesToRadians (  45.0f),
-            juce::degreesToRadians ( 135.0f)
-        };
-
-        size_t k = 0;
-        for (int s = 0; s < 2; ++s)
-        {
-            const float e  = (s == 0 ?  el : -el);
-            const float ce = std::cos (e);
-            const float se = std::sin (e);
-            for (float az : azVals)
-                points[k++] = { ce * std::sin (az), ce * std::cos (az), se };
-        }
-    }
-    else
-    {
-        const float golden = (1.0f + std::sqrt (5.0f)) * 0.5f;
-        for (int i = 0; i < N; ++i)
-        {
-            const float t   = (i + 0.5f) / (float) N;
-            const float z   = 1.0f - 2.0f * t;
-            const float r   = std::sqrt (juce::jmax (0.0f, 1.0f - z*z));
-            const float phi = 2.0f * juce::MathConstants<float>::pi * (float) i / golden;
-            points[(size_t) i] = { r * std::sin (phi), r * std::cos (phi), z };
-        }
-    }
-
-    numActivePoints = N;
+    numActivePoints = orbit::makeVirtualPoints (requested, points.data());
     lastNumPoints   = requested;
 
     // the old per-point energies refer to the old layout
-    rmsSide.fill (0.0f);
-    rmsMain.fill (0.0f);
-    tmpRmsSide.fill (0.0f);
-    tmpRmsMain.fill (0.0f);
+    configureDetectors (detMain.getOrder(), detSide.getOrder());
+}
+
+// Real-time safe: rebuilds both scenes' beams in place (when "pts" or an order changes).
+void OrbitAudioProcessor::configureDetectors (int mainOrder, int sideOrder)
+{
+    detMain.configure (points.data(), numActivePoints, mainOrder);
+    detSide.configure (points.data(), numActivePoints, sideOrder);
+    detMain.setRmsCoeff (rmsCoeff);
+    detSide.setRmsCoeff (rmsCoeff);
 }

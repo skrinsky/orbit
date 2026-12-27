@@ -2,7 +2,7 @@
 
 Goal: Orbit accepts AmbiX (ACN / SN3D) input from 1st up to 7th order for both the main scene and the sidechain. It rotates the main scene correctly at its full order and can use the extra orders to find directions more precisely.
 
-Status (2026-12-27): Phases 0–3 done in `OrbitHOA/`, except the by-ear check (3.3). The Reaper check (1.5) passed: Reaper 7.30 gives Orbit HOA 64 + 64 channels at 7th order, and it sounds right. Tests: `OrbitHOA/Tests/hoa_rotation_test.cpp` (maths) and `OrbitHOA/Tests/PluginHarness` (loads the built plugins: layouts, rotation vs the IEM StereoEncoder at orders 2–7, FOA bit-exact vs the old Orbit). Detection still uses the 1st-order part of each input; Phase 4 is next.
+Status (2026-12-27): Phases 0–3 done in `OrbitHOA/`, except the by-ear check (3.3). The Reaper check (1.5) passed: Reaper 7.30 gives Orbit HOA 64 + 64 channels at 7th order, and it sounds right. Tests: `OrbitHOA/Tests/hoa_rotation_test.cpp` (maths) and `OrbitHOA/Tests/PluginHarness` (loads the built plugins: layouts, rotation vs the IEM StereoEncoder at orders 2–7, FOA bit-exact vs the old Orbit). Phase 4 done (see its "Result" note). Phase 5 (CPU) is next.
 
 **This is a new, separate plugin.** The existing FOA-only Orbit (`Orbit/`, plugin code `B1pt`) stays exactly as it is and keeps working until the new one is confirmed. The new plugin handles both FOA and HOA.
 
@@ -66,6 +66,13 @@ At 1st order, rotation is the 3×3 matrix we already have. At order *l*, the *2l
    - **Loudest:** the strongest virtual point, refined between neighbouring points for sub-point precision. Add hysteresis so that two equally loud sources don't make it flip back and forth.
 3. **Virtual Points guidance:** narrower beams need denser points. As a rule of thumb, pts ≥ 2·(N+1)²: about 32 at 3rd order, 72 at 5th and 128 at 7th. Consider raising the `pts` maximum to 256.
 4. The sidechain level (threshold detector) stays on the omni W channel; no change there.
+
+**Result (implemented in `OrbitDetect.h`, measured in `Tests/detect_test.cpp` and the plugin harness):**
+- **Average keeps the 1st-order beams at every order.** Measured, HOA beams made it *worse*: one source snapped towards the grid points (1.9° mean at 7th order / 64 pts vs 0.25°), and with two sources it landed further between them (25° vs 18° from the louder one). So Average behaves exactly like the FOA Orbit, and it stays cheap.
+- **Loudest uses max-rE beams at the scene's full order (2nd+).** The peak is refined by fitting a quadratic to log-energy around it (a beam is close to Gaussian near its peak), which removes the grid bias: one source within 0.2–0.5° mean (1° at 7th order with 64 pts, so use 128 there). With a second source 6 dB down it finds the louder one within 0.2–0.4° at 3rd order and up (17° for Average); in the plugin, 0.5–0.7°.
+- **Hysteresis:** switches source only when the other is more than 2 dB louder (tested: stays at +1 dB, switches at +4 dB), follows a moving source (90°/s within 1°).
+- **At 1st order Loudest falls back to Average:** the beams are too wide to separate sources, and the lock jittered (186 jumps in 2 s with two equal sources).
+- `pts` stays at max 128: that's the 2·(N+1)² guideline at 7th order.
 
 ## Phase 5: CPU (medium)
 

@@ -51,7 +51,24 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
                 "Limit on the tilting (up/down) part of a move.");
     initSlider (ptsS,    ptsL,    "Virtual Points", findParam ("pts"), ptsA,
                 "How many directions Orbit listens in to find where each scene's sound is coming from. "
-                "64 is plenty; more costs CPU for very little.");
+                "64 is plenty for 1st to 4th order; at 5th order and up, use about 2 x (order + 1)^2 "
+                "(72 at 5th, 128 at 7th). More costs CPU.");
+
+    // Detect mode
+    styleLabel (detectL, "Detect");
+    addAndMakeVisible (detectL);
+    detectBox.addItemList ({ "Average", "Loudest" }, 1);
+    addAndMakeVisible (detectBox);
+    if (auto* det = findParam ("detect"))
+        detectA = std::make_unique<juce::ComboBoxParameterAttachment> (*det, detectBox);
+    {
+        const juce::String tip = "How Orbit finds where each scene's sound is coming from. "
+            "Average: the overall balance of the scene. Smooth, but with two sources it points between them. "
+            "Loudest: follows the strongest source and only switches when another is clearly louder (about 2 dB). "
+            "Higher-order input (2nd order and up) makes both more precise.";
+        detectBox.setTooltip (tip);
+        detectL.setTooltip (tip);
+    }
 
     // Nice-to-have suffixes
     gAtkS.setTextValueSuffix (" ms");
@@ -231,6 +248,7 @@ void OrbitAudioProcessorEditor::resized()
     placeRow (right, maxAzL,  maxAzS);
     placeRow (right, maxElL,  maxElS);
     placeRow (right, ptsL,    ptsS);
+    placeRow (right, detectL, detectBox);
 }
 
 juce::RangedAudioParameter* OrbitAudioProcessorEditor::findParam (const juce::String& paramID)

@@ -12,6 +12,7 @@
 #include <atomic>
 
 #include "OrbitMath.h"
+#include "OrbitDetect.h"
 class OrbitAudioProcessor : public juce::AudioProcessor
 {
 public:
@@ -101,6 +102,7 @@ private:
     juce::AudioParameterFloat* maxElDeg   = nullptr;  // deg
     juce::AudioParameterBool*  pushMode   = nullptr;  // push vs pull
     juce::AudioParameterInt*   numPoints  = nullptr;  // 8..128
+    juce::AudioParameterChoice* detectMode = nullptr; // 0 = Average, 1 = Loudest
 
 
     // Analysis/rotation state
@@ -118,12 +120,12 @@ private:
     Vec3   rotPrevSteer;
     std::array<Vec3, orbit::kRotationBlock> steerTraj{};   // steering per sample in a sub-block
 
-    // Fixed-capacity storage so changing "pts" never allocates on the audio thread.
-    static constexpr int kMaxPoints = 128;    // must match the "pts" parameter max
+    // Fixed-capacity storage so changing "pts" or the order never allocates on the audio thread.
+    static constexpr int kMaxPoints = orbit::kMaxPoints;    // must match the "pts" parameter max
     int numActivePoints = 0;
-    std::array<Vec3,  kMaxPoints> points{};                 // virtual speaker unit vectors
-    std::array<float, kMaxPoints> rmsSide{}, rmsMain{};     // EMA of squared samples per point
-    std::array<float, kMaxPoints> tmpRmsSide{}, tmpRmsMain{};// scratch RMS per sample
+    std::array<Vec3, kMaxPoints> points{};                  // virtual point unit vectors
+    orbit::SceneDetector detSide, detMain;                  // per-scene beams, RMS, Loudest lock
+    void configureDetectors (int mainOrder, int sideOrder); // rebuild beams for these orders
 
     //==============================================================================
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OrbitAudioProcessor)

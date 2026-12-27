@@ -3,6 +3,7 @@
 //   layouts           which bus layouts Orbit HOA (VST3 and AU) accepts, orders 1..7
 //   params <path>     list a plugin's parameters (name, normalised value, text)
 //   rotation          Phase 3.2: Orbit HOA vs the IEM StereoEncoder, orders 2..7
+//   detect            Phase 4: two sidechain sources, Average vs Loudest
 //   foa               Phase 3.1 regression: Orbit HOA vs the old Orbit at 1st order
 //   all               layouts + rotation + foa
 
@@ -67,7 +68,7 @@ static void setOrbit (juce::AudioPluginInstance& p, const juce::String& name, fl
         { "Gain Atk (ms)", 1, 200 },  { "Gain Rel (ms)", 1, 500 },
         { "Angle Atk (ms)", 1, 500 }, { "Angle Rel (ms)", 5, 1500 },
         { "Max Az (deg)", 0, 180 },   { "Max El (deg)", 0, 180 },
-        { "Push (away)", 0, 1 },      { "Virtual Points", 8, 128 } };
+        { "Push (away)", 0, 1 },      { "Virtual Points", 8, 128 }, { "Detect", 0, 1 } };
     for (auto& r : ranges)
         if (name == r.n) { setNorm (p, name, (plain - r.lo) / (r.hi - r.lo)); return; }
     std::printf ("  (unknown Orbit parameter '%s')\n", name.toRawUTF8());
@@ -314,6 +315,73 @@ static void cmdRotation (juce::AudioPluginFormatManager& fm)
 }
 
 //==============================================================================
+// Phase 4: the sidechain has two sources, B 6 dB below A. Pull, full steering.
+// Loudest (2nd+ order sidechain) must land the main scene on A; Average lands between.
+static void cmdDetect (juce::AudioPluginFormatManager& fm)
+{
+    std::printf ("\n== Detection: two sidechain sources (B 6 dB below A), pull ==\n");
+    const int bs = 512, sr = 48000, total = bs * 94;
+    const int measureFrom = total - sr / 4;
+    std::mt19937 rng (11);
+    std::normal_distribution<float> g (0.0f, 0.1f);
+    std::vector<float> sm ((size_t) total), sa ((size_t) total), sb ((size_t) total);
+    for (auto& v : sm) v = g (rng);
+    for (auto& v : sa) v = g (rng);
+    for (auto& v : sb) v = g (rng) * 0.5f;
+
+    struct Case { double mAz, mEl, aAz, aEl, bAz, bEl; };
+    const Case cases[] = { { 0, 0, 90, 10, -20, 40 }, { 150, -20, -60, 0, 30, -30 }, { -100, 30, 20, 60, 170, 0 } };
+
+    for (int order : { 1, 3, 7 })                 // main and sidechain at the same order
+        for (int mode : { 0, 1 })
+        {
+            double worstA = 0;
+            for (auto& cs : cases)
+            {
+                IemEncoder em, ea, eb;
+                if (! em.init (fm, order, bs) || ! ea.init (fm, order, bs) || ! eb.init (fm, order, bs)
+                    || ! em.setDirection ((float) cs.mAz, (float) cs.mEl) || ! ea.setDirection ((float) cs.aAz, (float) cs.aEl)
+                    || ! eb.setDirection ((float) cs.bAz, (float) cs.bEl)) { ++failures; return; }
+                auto p = load (fm, paths::orbitHoaVst3(), sr, bs);
+                const int nch = orbit::numChannelsForOrder (order);
+                if (! p || ! setLayout (*p, { juce::AudioChannelSet::ambisonic (order), juce::AudioChannelSet::ambisonic (order) },
+                                         { juce::AudioChannelSet::ambisonic (order) })) { ++failures; return; }
+                setOrbit (*p, "Push (away)", 0);
+                setOrbit (*p, "Threshold (dB)", -60);
+                setOrbit (*p, "Range (dB)", 1);
+                setOrbit (*p, "Angle Atk (ms)", 1);
+                setOrbit (*p, "Virtual Points", order >= 5 ? 128 : 64);
+                setOrbit (*p, "Detect", (float) mode);
+                p->prepareToPlay (sr, bs);
+
+                juce::AudioBuffer<float> outAll (nch, total), bm (nch, bs), ba (nch, bs), bb (nch, bs), io (2 * nch, bs);
+                juce::MidiBuffer midi;
+                for (int pos = 0; pos < total; pos += bs)
+                {
+                    em.process (sm.data() + pos, bm, bs);
+                    ea.process (sa.data() + pos, ba, bs);
+                    eb.process (sb.data() + pos, bb, bs);
+                    for (int c = 0; c < nch; ++c)
+                    {
+                        io.copyFrom (c, 0, bm, c, 0, bs);
+                        io.copyFrom (nch + c, 0, ba, c, 0, bs);
+                        io.addFrom  (nch + c, 0, bb, c, 0, bs);
+                    }
+                    p->processBlock (io, midi);
+                    for (int c = 0; c < nch; ++c) outAll.copyFrom (c, pos, io, c, 0, bs);
+                }
+                const auto go = gains (outAll, measureFrom, total - measureFrom, sm.data());
+                const orbit::Vec3 landed { (float) go[1], (float) go[3], (float) go[2] };
+                worstA = std::max (worstA, angleDeg (landed, dirFromAzEl (cs.aAz, cs.aEl)));
+            }
+            const juce::String tag = "order " + juce::String (order) + (mode ? ", Loudest" : ", Average")
+                                   + ": worst landing error vs A, deg";
+            if (mode == 1 && order > 1) check (worstA < 2.0, tag, worstA);
+            else                        std::printf ("  [info] %-64s %.4g\n", tag.toRawUTF8(), worstA);
+        }
+}
+
+//==============================================================================
 // FOA regression: the old Orbit and Orbit HOA must give the same output.
 static void cmdFoa (juce::AudioPluginFormatManager& fm)
 {
@@ -406,6 +474,7 @@ int main (int argc, char** argv)
             if (c == "layouts") cmdLayouts (fm);
             if (c == "rotation") cmdRotation (fm);
             if (c == "foa") cmdFoa (fm);
+            if (c == "detect") cmdDetect (fm);
         }
         std::printf (failures == 0 ? "\nALL PASSED\n" : "\n%d FAILED\n", failures);
         return failures == 0 ? 0 : 1;
@@ -428,6 +497,7 @@ int main (int argc, char** argv)
     }
     if (cmd == "layouts"  || cmd == "all") cmdLayouts (fm);
     if (cmd == "rotation" || cmd == "all") cmdRotation (fm);
+    if (cmd == "detect"   || cmd == "all") cmdDetect (fm);
     if (cmd == "foa"      || cmd == "all") cmdFoa (fm);
 
     std::printf (failures == 0 ? "\nALL PASSED\n" : "\n%d FAILED\n", failures);

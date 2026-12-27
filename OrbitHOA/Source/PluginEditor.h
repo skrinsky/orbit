@@ -47,6 +47,10 @@ private:
     juce::Label  gAtkL, gRelL, aAtkL, aRelL;
     juce::Label  maxAzL, maxElL, ptsL;
 
+    juce::ComboBox detectBox;   // Average / Loudest
+    juce::Label    detectL;
+    std::unique_ptr<juce::ComboBoxParameterAttachment> detectA;
+
     // Attachments
     std::unique_ptr<juce::ButtonParameterAttachment> pushA;
     std::unique_ptr<juce::SliderParameterAttachment> threshA, rangeA, depthA;
