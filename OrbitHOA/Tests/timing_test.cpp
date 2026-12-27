@@ -60,13 +60,14 @@ int main()
 {
     TimingAnalyzer a;
 
-    // 1. Kick (2 ms rise, decays 20 dB in ~115 ms) every 500 ms, over a steady pad
+    // 1. Kick (2 ms rise, decays 40 dB in ~230 ms) every 500 ms, over a steady pad
     const auto kickStats = analyse (hits (0.002, 0.050, 0.5), steady (0.3f), 6.0, true, a);
     const auto kick = timingsFromStats (kickStats);
     print ("1. kick over a pad", kickStats, kick);
     check (kickStats.hits >= 10, "kick: hits counted", kickStats.hits);
     check (kickStats.riseMs < 10, "kick: rise is short (ms)", kickStats.riseMs);
-    check (kickStats.decayMs > 80 && kickStats.decayMs < 160, "kick: decay to -20 dB ~115 ms", kickStats.decayMs);
+    check (kickStats.decayMs > 200 && kickStats.decayMs < 260, "kick: full decay (-40 dB) ~230 ms", kickStats.decayMs);
+    check (kick.gRel > 80, "kick: release follows the whole decay (ms)", kick.gRel);
     check (std::fabs (kickStats.gapMs - 500) < 10, "kick: gap 500 ms", kickStats.gapMs);
     check (kickStats.sustain > 0.9f, "pad main: sustained", kickStats.sustain);
     check (kick.gAtk <= 5, "kick: fast gain attack", kick.gAtk);
@@ -85,13 +86,13 @@ int main()
     const auto hat = timingsFromStats (hatStats);
     print ("3. hi-hat 16ths over a pad", hatStats, hat);
     check (std::fabs (hatStats.gapMs - 125) < 5, "hats: gap 125 ms", hatStats.gapMs);
-    check (hat.gRel <= 125.0f / 3.0f + 1, "hats: gain release <= gap / 3", hat.gRel);
+    check (hat.gRel <= 125.0f / 2.3f + 1, "hats: back (90%) before the next hit", hat.gRel);
 
     // 4. Long-decay hits every 250 ms: the gap, not the decay, limits the release
     const auto busyStats = analyse (hits (0.002, 0.3, 0.25), steady (0.3f), 6.0, true, a);
     const auto busy = timingsFromStats (busyStats);
     print ("4. long hits every 250 ms", busyStats, busy);
-    check (busy.gRel <= 250.0f / 3.0f + 1, "busy: release limited by the gap", busy.gRel);
+    check (busy.gRel <= 250.0f / 2.3f + 1, "busy: still ringing at the next hit -> release fits the gap", busy.gRel);
 
     // 5. Quiet hits below the threshold don't count
     const auto quietStats = analyse (hits (0.002, 0.05, 0.5, 0.003f), steady (0.3f), 4.0, true, a);

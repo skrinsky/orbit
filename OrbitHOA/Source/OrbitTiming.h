@@ -6,17 +6,18 @@
 
     What it listens to (omni W of each scene):
       - Sidechain hits: an onset detector on a fast (2 ms) level. Per hit it
-        measures the rise time (onset to peak), the decay time (peak until the
-        level has fallen 20 dB, or below the threshold), and the time since the
-        previous hit. Only hits that reach the threshold count: quieter ones never
-        steer anything.
+        measures the rise time (onset to peak), the full decay time (peak until
+        the level is 40 dB down or back at the level before the hit, or until the
+        next hit if it is still ringing), and the time since the previous hit.
+        Only hits that reach the threshold count: quieter ones never steer anything.
       - How sustained the main scene is (0 = short hits with gaps, 1 = steady):
         the share of time its level stays within 10 dB of its recent peak.
 
     How that becomes timing (all EMA time constants, ms):
       Gain Atk   = rise / 2.3        (an EMA reaches 90% after 2.3 time constants)
-      Gain Rel   = min (decay / 2.3, gap / 3)   follow the decay, but be back
-                                     (95%) before the next hit
+      Gain Rel   = decay / 2.3       steering is ~90% back when the sidechain has
+                                     faded (a hit cut short by the next one has a
+                                     short decay, so busy material still recovers)
       Angle Atk  = Gain Atk * (2 + 6 * sustain)
       Angle Rel  = Gain Rel * (1.5 + 2.5 * sustain)
                    moving a sustained scene fast is audible (a swoosh); moves in
@@ -56,9 +57,7 @@ namespace orbit
     {
         Timings t;
         t.gAtk = clampf (s.riseMs / 2.3f, 1.0f, 200.0f);
-        float rel = s.decayMs / 2.3f;
-        if (s.gapMs > 0.0f) rel = std::fmin (rel, s.gapMs / 3.0f);
-        t.gRel = clampf (rel, 1.0f, 500.0f);
+        t.gRel = clampf (s.decayMs / 2.3f, 1.0f, 500.0f);
         const float sus = clampf (s.sustain, 0.0f, 1.0f);
         t.aAtk = clampf (t.gAtk * (2.0f + 6.0f * sus), 1.0f, 500.0f);
         t.aRel = clampf (t.gRel * (1.5f + 2.5f * sus), 5.0f, 1500.0f);
@@ -170,7 +169,7 @@ namespace orbit
                         endHit (threshDb, since);
                         beginHit (sDb);
                     }
-                    else if (sDb <= std::fmax (peakDb - 20.0f, threshDb) || since > (long) (2.0 * sr))
+                    else if (sDb <= std::fmax (peakDb - 40.0f, onsetFloorDb + 3.0f) || since > (long) (3.0 * sr))
                     {
                         endHit (threshDb, since);
                         state = State::idle;
@@ -213,6 +212,7 @@ namespace orbit
         {
             state = State::rising;
             onsetT = t; peakT = t; peakDb = sDb;
+            onsetFloorDb = floorDb;   // the level before the hit: the decay ends back there
         }
 
         void endHit (float threshDb, long decaySamples)
@@ -236,7 +236,7 @@ namespace orbit
         float  sideMs = 0, mainMs = 0, floorDb = -120, mainPeakDb = -120;
         State  state = State::idle;
         long   t = 0, onsetT = 0, peakT = 0, lastHitOnset = -1;
-        float  peakDb = -120, minSincePeak = -120;
+        float  peakDb = -120, minSincePeak = -120, onsetFloorDb = -120;
 
         Ring<12> riseRun, decayRun, gapRun;
         float    sustainRun = 0.5f;
