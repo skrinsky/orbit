@@ -18,6 +18,8 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     dirL.setText ("Direction", juce::dontSendNotification);
     dirL.setJustificationType (juce::Justification::centredRight);
     addAndMakeVisible (dirSwitch);
+    dirSwitch.leftLed  = juce::Colour (0xff3a9fd0);   // Push: blue
+    dirSwitch.rightLed = juce::Colour (0xffff9f43);   // Pull: orange (the sidechain's colour)
     if (auto* push = findParam ("push"))
         pushA = std::make_unique<juce::ButtonParameterAttachment> (*push, dirSwitch);
     dirSwitch.setTooltip ("Push: move the main scene AWAY from the sidechain. "
@@ -71,9 +73,10 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
 
     // ---- Hold and Tempo Sync ----
     initSlider (holdS, holdL, "Hold (ms)", findParam ("hold"), holdA,
-                "After the sidechain peaks, keep the steering fully out this long (for example while the "
-                "sidechain decays), then swing back with the release times. 0 = no hold: the steering "
-                "follows the sidechain's level down.");
+                "After the sidechain peaks, keep the scene fully turned this long (for example while the "
+                "sidechain decays), then let it come back. Hold acts before both Gain and Angle smoothing, so "
+                "it holds the rotation itself; when it ends, Gain Rel and Angle Rel set how it comes back. "
+                "0 = no hold: the steering follows the sidechain's level down.");
     holdS.setTextValueSuffix (" ms");
 
     addAndMakeVisible (syncButton);

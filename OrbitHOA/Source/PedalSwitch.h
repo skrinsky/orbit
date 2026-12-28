@@ -24,7 +24,6 @@ public:
     {
         auto b = getLocalBounds().toFloat();
         const bool left = getToggleState();
-        const auto accent = juce::Colour (0xff3a9fd0);
 
         const float d = juce::jmin (b.getHeight(), 34.0f);          // switch area
         auto sw = juce::Rectangle<float> (d, d).withCentre (b.getCentre());
@@ -35,7 +34,8 @@ public:
         auto lText = b.withRight (sw.getX() - 6.0f);
         auto rText = b.withLeft  (sw.getRight() + 6.0f);
         g.setFont (juce::FontOptions (11.5f).withKerningFactor (0.08f));
-        auto label = [&] (const juce::String& t, juce::Rectangle<float> area, bool on, juce::Justification j)
+        auto label = [&] (const juce::String& t, juce::Rectangle<float> area, bool on, juce::Justification j,
+                          juce::Colour led)
         {
             g.setColour (juce::Colours::white.withAlpha (on ? 0.88f : 0.32f));
             g.drawText (t, area, j);
@@ -44,12 +44,12 @@ public:
                 const float w = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), t);
                 const float x = j == juce::Justification::centredRight ? area.getRight() - w * 0.5f
                                                                         : area.getX() + w * 0.5f;
-                g.setColour (accent);
+                g.setColour (led);
                 g.fillEllipse (juce::Rectangle<float> (4.0f, 4.0f).withCentre ({ x, c.y + 10.0f }));
             }
         };
-        label (leftLabel,  lText, left,   juce::Justification::centredRight);
-        label (rightLabel, rText, ! left, juce::Justification::centredLeft);
+        label (leftLabel,  lText, left,   juce::Justification::centredRight, leftLed);
+        label (rightLabel, rText, ! left, juce::Justification::centredLeft,  rightLed);
 
         // bezel: a dark recessed ring
         const float br = r * 0.62f;
@@ -94,6 +94,9 @@ public:
         g.fillPath (rod);
         g.fillEllipse (knob);
     }
+
+    // indicator light colour under each label
+    juce::Colour leftLed { 0xff3a9fd0 }, rightLed { 0xff3a9fd0 };
 
 private:
     juce::String leftLabel, rightLabel;
