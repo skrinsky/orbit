@@ -1,11 +1,11 @@
-# Orbit — test build
+# Orbit
 
 Orbit uses one ambisonic scene (the **sidechain**) to rotate another (the **main** scene):
 when the sidechain gets loud, the main scene turns away from it (Push) or toward it (Pull).
 It works with AmbiX ambisonics from 1st to 7th order.
 
-This is a **test build**. It isn't signed by Apple, so macOS needs one extra step to allow it
-(step 3 below). Thanks for trying it. Feedback is very welcome.
+Orbit isn't signed with a paid Apple developer certificate, so macOS needs one extra step to allow it
+(step 3 below). Source code, updates and issues: https://github.com/skrinsky/orbit
 
 ## What you need
 
@@ -84,8 +84,11 @@ Use the same order for both scenes.
   with 128 points). *Average* is much lighter.
 - If the main scene is very diffuse (no clear direction), the steering can wander.
 - Tested in Reaper on macOS. Other hosts haven't been tested yet.
-- This is a test build: settings saved in your sessions may not load in a later release.
 
 ## Uninstall
 
 Delete `Orbit.vst3` and `Orbit.component` from the folders in step 2.
+
+## Licence
+
+Free software under the GNU Affero General Public License v3.0 (see LICENSE). Built with JUCE.
