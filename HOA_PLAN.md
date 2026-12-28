@@ -144,3 +144,15 @@ Target in the Release build: under 5% of a core at 3rd order and under 15% at 7t
 ## Suggested order of work
 
 0 → 1 → 2 → 3 (usable HOA rotation, verified) → 4 → 5 → 6 → 7
+
+## Later: Logic Pro support (not started, 2026-12-27)
+
+- Logic has no ambisonic track format (surround up to 7.1.4). FOA in Logic rides on a **quad** track.
+- Orbit needs a 4-channel sidechain: Logic supports surround side chains for AUs only from **12.4**
+  (needs macOS 15.6+). The current setup (Logic 10.7.9, macOS 13.4.1, UAD Apollo) stays as is for now,
+  so Logic isn't usable; Reaper is the host.
+- If it happens: accept quad as 1st order on all buses, with a "Quad input" choice:
+  AmbiX (default, W Y Z X in the 4 channels) or Speakers (L R Ls Rs, encoded to FOA at ±45° / ±135°).
+  Auto-detection only as a warning ("doesn't look like AmbiX"): real FOA keeps
+  E(ch2..4) <= ~E(ch1) and ch2..4 coherent with ch1; quad speaker feeds break this. Never switch by itself.
+- 2nd order and up are not realistic in Logic (no 9/16-channel formats).
