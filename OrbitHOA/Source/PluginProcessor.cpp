@@ -58,19 +58,22 @@ OrbitAudioProcessor::OrbitAudioProcessor()
     addParameter (detectMode = new juce::AudioParameterChoice(
         ParameterID{"detect", 1}, "Detect", juce::StringArray { "Average", "Loudest" }, 0));
 
-    addParameter (autoTime = new juce::AudioParameterBool(
-        ParameterID{"autoTime", 1}, "Auto Envelope", false));
-
-    startTimerHz (10);   // applies a finished Learn on the message thread
+    // Tempo Sync: Angle Rel and Hold as note values of the host tempo
+    addParameter (tempoSync = new juce::AudioParameterBool (ParameterID{"sync", 1}, "Tempo Sync", false));
+    addParameter (aRelNote  = new juce::AudioParameterChoice (ParameterID{"aRelNote", 1}, "Angle Rel (sync)",
+                                                              noteNames(), 2));          // 1/4
+    {
+        auto holdNames = noteNames();
+        holdNames.insert (0, "Off");
+        addParameter (holdNote = new juce::AudioParameterChoice (ParameterID{"holdNote", 1}, "Hold (sync)",
+                                                                 holdNames, 0));         // Off
+    }
         
 
 
 }
 
-OrbitAudioProcessor::~OrbitAudioProcessor()
-{
-    stopTimer();
-}
+OrbitAudioProcessor::~OrbitAudioProcessor() = default;
 
 //==============================================================================
 // Identity / editor
@@ -103,10 +106,6 @@ void OrbitAudioProcessor::prepareToPlay (double sampleRate, int /*samplesPerBloc
     rmsCoeff = emaCoeff (rmsTauSec, sr);
     updateVirtualLayout();
     resetInternalState();
-
-    timingAn.prepare (sr);
-    if (learnActive.load() && learnCmd.load() != 2)
-        timingAn.startLearn();   // keep learning across a host re-prepare
 }
 
 void OrbitAudioProcessor::releaseResources() {}
@@ -161,123 +160,32 @@ void OrbitAudioProcessor::getVizState (VizState& out) const
     out.push    = viz_push.load();
     out.mainOrder = viz_mainOrder.load();
     out.sideOrder = viz_sideOrder.load();
-    out.timing     = { viz_gAtk.load(), viz_gRel.load(), viz_aAtk.load(), viz_aRel.load(), viz_hold.load() };
-    out.autoTiming = viz_auto.load();
+    out.angRelMsInUse = viz_aRelInUse.load();
+    out.holdMsInUse   = viz_holdInUse.load();
+    out.bpm   = viz_bpm.load();
+    out.tsNum = viz_tsNum.load();
+    out.tsDen = viz_tsDen.load();
+    out.tempoFromHost = viz_tempoFromHost.load();
 }
 
-//==============================================================================
-// Learn / Auto timing (message thread side)
-void OrbitAudioProcessor::startLearn()
+juce::StringArray OrbitAudioProcessor::noteNames()
 {
-    if (! autoTime->get()) return;   // Learn belongs to Auto Envelope
-    learnMessage = {};
-    learnResultReady.store (false);
-    learnHitsLive.store (0);
-    learnAudioSeconds.store (0.0);
-    learnActive.store (true);
-    learnStartedMs = juce::Time::getMillisecondCounterHiRes();
-    learnCmd.store (1);
+    return { "1/16", "1/8", "1/4", "1/2", "1 bar", "2 bars", "4 bars" };
 }
 
-void OrbitAudioProcessor::stopLearn()
+double OrbitAudioProcessor::noteBeats (int index, int tsNum, int tsDen)
 {
-    if (learnActive.load())
+    const double bar = tsNum * (4.0 / juce::jmax (1, tsDen));   // in quarter notes
+    switch (index)
     {
-        learnStartedMs = juce::Time::getMillisecondCounterHiRes();   // now: when the stop was asked for
-        learnCmd.store (2);
+        case 0:  return 0.25;
+        case 1:  return 0.5;
+        case 2:  return 1.0;
+        case 3:  return 2.0;
+        case 4:  return bar;
+        case 5:  return 2.0 * bar;
+        default: return 4.0 * bar;
     }
-}
-
-void OrbitAudioProcessor::cancelLearn()
-{
-    if (learnActive.load())
-    {
-        learnCmd.store (3);
-        learnActive.store (false);
-        learnResultReady.store (false);
-        learnMessage = "Learn cancelled.";
-    }
-}
-
-void OrbitAudioProcessor::timerCallback()
-{
-    const double now = juce::Time::getMillisecondCounterHiRes();
-
-    if (learnActive.load() && ! autoTime->get())   // Auto Envelope switched off while learning
-        cancelLearn();
-
-    if (learnActive.load())
-    {
-        const int cmd = learnCmd.load();
-        // enough hits, or enough audio heard (counted in audio, so a Learn started
-        // before pressing play still hears its 10 s); 60 s wall clock as a safety net
-        if (cmd == 0 && (learnHitsLive.load() >= kLearnHits || learnAudioSeconds.load() >= kLearnSeconds
-                         || now - learnStartedMs > 60000.0))
-            stopLearn();
-        else if ((cmd == 2 && now - learnStartedMs > 1000.0)      // stop never picked up
-                 || (cmd == 1 && now - learnStartedMs > 60000.0)) // start never picked up
-        {
-            learnCmd.store (0);
-            learnActive.store (false);
-            learnMessage = "Learn heard nothing: no audio came through.";
-        }
-    }
-
-    if (! learnResultReady.exchange (false))
-        return;
-
-    orbit::EnvelopeStats st;
-    st.riseMs = learnedRise.load(); st.decayMs = learnedDecay.load(); st.gapMs = learnedGap.load();
-    st.sustain = learnedSustain.load(); st.hits = learnedHits.load();
-
-    if (! st.valid())
-    {
-        learnMessage = st.hits == 0 ? "Learn heard no hits above the threshold. Nothing changed."
-                                    : "Learn heard only 1 hit. Nothing changed.";
-        return;
-    }
-
-    const auto t = orbit::timingsFromStats (st);
-    auto set = [] (juce::AudioParameterFloat* prm, float v)
-    {
-        prm->beginChangeGesture();
-        prm->setValueNotifyingHost (prm->convertTo0to1 (v));
-        prm->endChangeGesture();
-    };
-    set (gainAtkMs, t.gAtk);  set (gainRelMs, t.gRel);
-    set (angAtkMs,  t.aAtk);  set (angRelMs,  t.aRel);
-    set (holdMs,    t.hold);
-    setTimingReference (st, true);
-    learnMessage = "Learned from " + juce::String (st.hits) + " hits";
-}
-
-juce::String OrbitAudioProcessor::getTimingStatus() const
-{
-    if (learnActive.load())
-        return learnCmd.load() == 2 ? juce::String ("Finishing...")
-                                    : "Learning: " + juce::String (juce::jmin (learnHitsLive.load(), kLearnHits)) + " of "
-                                      + juce::String (kLearnHits) + " hits (finishes by itself, or press Stop)";
-    if (! autoTime->get())
-        return "Off: the four timing sliders are used as set.";
-    juce::String s = learnMessage;
-    if (s.isNotEmpty()) s << (s.endsWithChar ('.') ? " " : ". ");
-    s << (refValid.load() ? "Following the material." : "Listening for a reference (or press Learn)...");
-    return s;
-}
-
-orbit::EnvelopeStats OrbitAudioProcessor::getTimingReference() const
-{
-    orbit::EnvelopeStats s;
-    s.riseMs = refRise.load(); s.decayMs = refDecay.load(); s.gapMs = refGap.load();
-    s.sustain = refSustain.load(); s.hits = refHits.load();
-    return s;
-}
-
-void OrbitAudioProcessor::setTimingReference (const orbit::EnvelopeStats& s, bool valid)
-{
-    refRise.store (s.riseMs); refDecay.store (s.decayMs); refGap.store (s.gapMs);
-    refSustain.store (s.sustain); refHits.store (s.hits);
-    refValid.store (valid);
 }
 // ===== PluginProcessor.cpp =====
 namespace
@@ -308,6 +216,10 @@ namespace
         t.setProperty ("gAtk",   getF ("gAtk",   10.0f), nullptr);
         t.setProperty ("gRel",   getF ("gRel",   80.0f), nullptr);
         t.setProperty ("hold",   getF ("hold",    0.0f), nullptr);
+        t.setProperty ("sync",   getB ("sync",   false), nullptr);
+        for (auto* id : { "aRelNote", "holdNote" })
+            if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p.findParam (id)))
+                t.setProperty (id, c->getIndex(), nullptr);
         t.setProperty ("aAtk",   getF ("aAtk",   40.0f), nullptr);
         t.setProperty ("aRel",   getF ("aRel",  350.0f), nullptr);
         t.setProperty ("maxAz",  getF ("maxAz", 180.0f), nullptr);
@@ -316,16 +228,6 @@ namespace
         t.setProperty ("pts",    getI ("pts",    64),    nullptr);
         if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p.findParam ("detect")))
             t.setProperty ("detect", c->getIndex(), nullptr);
-        t.setProperty ("autoTime", getB ("autoTime", false), nullptr);
-
-        // Auto timing's reference (what Learn heard)
-        const auto ref = p.getTimingReference();
-        t.setProperty ("refValid", p.hasTimingReference(), nullptr);
-        t.setProperty ("refRise",  ref.riseMs,  nullptr);
-        t.setProperty ("refDecay", ref.decayMs, nullptr);
-        t.setProperty ("refGap",   ref.gapMs,   nullptr);
-        t.setProperty ("refSustain", ref.sustain, nullptr);
-        t.setProperty ("refHits",  ref.hits,    nullptr);
 
         return t.createXml();
     }
@@ -352,20 +254,15 @@ namespace
         };
 
         setF("threshDb"); setF("rangeDb"); setF("depth");
-        setF("gAtk");   setF("gRel");  setF("aAtk"); setF("aRel"); setF("hold");
+        setF("gAtk");   setF("gRel");  setF("aAtk"); setF("aRel"); setF("hold"); setB("sync");
+        for (auto* id : { "aRelNote", "holdNote" })
+            if (t.hasProperty (id))
+                if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p.findParam (id)))
+                    c->setValueNotifyingHost (c->convertTo0to1 ((float) (int) t[id]));
         setF("maxAz");  setF("maxEl"); setB("push");
 
         // If "pts" changes, processBlock will notice and call updateVirtualLayout().
         setI("pts");
-
-        setB ("autoTime");
-        if (t.hasProperty ("refValid"))
-        {
-            orbit::EnvelopeStats ref;
-            ref.riseMs = (float) t["refRise"]; ref.decayMs = (float) t["refDecay"]; ref.gapMs = (float) t["refGap"];
-            ref.sustain = (float) t["refSustain"]; ref.hits = (int) t["refHits"];
-            p.setTimingReference (ref, (bool) t["refValid"]);
-        }
 
         if (t.hasProperty ("detect"))
             if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p.findParam ("detect")))
@@ -417,60 +314,33 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
     //mainOut.clear();
 
-    // --- Learn commands from the UI ---
-    switch (learnCmd.exchange (0))
-    {
-        case 1: timingAn.startLearn(); learnSamples = 0.0; break;
-        case 3: timingAn.stopLearn();  break;   // cancelled: nothing is published
-        case 2:
-        {
-            timingAn.stopLearn();
-            const auto st = timingAn.learned();
-            learnedRise.store (st.riseMs); learnedDecay.store (st.decayMs); learnedGap.store (st.gapMs);
-            learnedSustain.store (st.sustain); learnedHits.store (st.hits);
-            learnActive.store (false);
-            learnResultReady.store (true);   // the message thread applies it (timerCallback)
-            break;
-        }
-        default: break;
-    }
-
-    // --- Timing: the sliders, or (Auto) the sliders scaled by how the material
-    //     differs from the reference. With Auto off this is exactly the sliders. ---
-    const orbit::Timings sliders { gainAtkMs->get(), gainRelMs->get(), angAtkMs->get(), angRelMs->get(), holdMs->get() };
-    orbit::Timings use = sliders;
-    bool autoActive = false;
-    if (autoTime->get())
-    {
-        if (! autoWasOn) autoTimings = sliders;
-        const auto now = timingAn.running();
-        if (! refValid.load() && now.hits >= 4)
-            setTimingReference (now, true);   // no Learn yet: the first few seconds become the reference
-        if (refValid.load() && now.valid())
-        {
-            const auto target = orbit::autoScale (sliders, orbit::timingsFromStats (now),
-                                                  orbit::timingsFromStats (getTimingReference()));
-            const float k = 1.0f - std::exp (-(float) numSamples / (float) sr);   // ~1 s glide
-            autoTimings.gAtk += k * (target.gAtk - autoTimings.gAtk);
-            autoTimings.gRel += k * (target.gRel - autoTimings.gRel);
-            autoTimings.aAtk += k * (target.aAtk - autoTimings.aAtk);
-            autoTimings.aRel += k * (target.aRel - autoTimings.aRel);
-            autoTimings.hold += k * (target.hold - autoTimings.hold);
-            autoActive = true;
-        }
-        use = autoTimings;
-    }
-    autoWasOn = autoTime->get();
-    viz_gAtk.store (use.gAtk); viz_gRel.store (use.gRel); viz_aAtk.store (use.aAtk); viz_aRel.store (use.aRel);
-    viz_hold.store (use.hold);
-    const int holdSamples = (int) std::lround (use.hold * 0.001 * sr);
-    viz_auto.store (autoActive);
-
     // --- Params (values) ---
-    const float gAtk = juce::jmax (1e-6f, use.gAtk / 1000.0f);
-    const float gRel = juce::jmax (1e-6f, use.gRel / 1000.0f);
-    const float aAtk = juce::jmax (1e-6f, use.aAtk / 1000.0f);
-    const float aRel = juce::jmax (1e-6f, use.aRel / 1000.0f);
+    const float gAtk = juce::jmax (1e-6f, gainAtkMs->get() / 1000.0f);
+    const float gRel = juce::jmax (1e-6f, gainRelMs->get() / 1000.0f);
+    const float aAtk = juce::jmax (1e-6f, angAtkMs ->get() / 1000.0f);
+    // Tempo Sync: the host's tempo and time signature (120 BPM 4/4 if it has none)
+    double bpm = 120.0; int tsNum = 4, tsDen = 4; bool fromHost = false;
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+        {
+            if (auto b = pos->getBpm(); b && *b > 1.0) { bpm = *b; fromHost = true; }
+            if (auto ts = pos->getTimeSignature())    { tsNum = ts->numerator; tsDen = ts->denominator; }
+        }
+    viz_bpm.store (bpm); viz_tsNum.store (tsNum); viz_tsDen.store (tsDen); viz_tempoFromHost.store (fromHost);
+
+    const bool  sync      = tempoSync->get();
+    const double beatMs   = 60000.0 / bpm;
+    // a synced Angle Rel = the time to swing (~95%, 3 time constants) back
+    const float aRelMsUse = sync ? (float) (noteBeats (aRelNote->getIndex(), tsNum, tsDen) * beatMs / 3.0)
+                                 : angRelMs->get();
+    const float holdMsUse = sync ? (holdNote->getIndex() == 0 ? 0.0f
+                                    : (float) (noteBeats (holdNote->getIndex() - 1, tsNum, tsDen) * beatMs))
+                                 : holdMs->get();
+    viz_aRelInUse.store (aRelMsUse);
+    viz_holdInUse.store (holdMsUse);
+    const int holdSamples = (int) std::lround (holdMsUse * 0.001 * sr);
+
+    const float aRel = juce::jmax (1e-6f, aRelMsUse / 1000.0f);
 
     const float gAtkA = emaCoeff (gAtk, sr), gRelA = emaCoeff (gRel, sr);
     const float aAtkA = emaCoeff (aAtk, sr), aRelA = emaCoeff (aRel, sr);
@@ -516,7 +386,6 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         const float Mx = mainIn.getReadPointer(3)[n]; // X = Front/Back
 
         const float Sw = sideIn.getReadPointer(0)[n];   // sidechain level uses its W
-        timingAn.push (Sw, Mw, thDb);                   // Learn / Auto timing analysis
 
         // ---- Map AmbiX -> internal axes used by our math ----
         // internal: X = left/right, Y = front/back, Z = up/down
@@ -548,8 +417,8 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         const float amount = juce::jlimit (0.0f, 1.0f, (sideDb - thDb) / rgDb);
 
         // Hold: after the sidechain peaks, keep the steering at that peak for Hold ms
-        // (while the sidechain decays), then let it release. A new hit (the amount
-        // rising again clearly) restarts the hold. Hold 0 = exactly no hold.
+        // (e.g. while the sidechain decays), then let it release. A clear new rise (a
+        // new hit) restarts it. Hold 0 = exactly no hold.
         if (amount >= heldAmount || amount > holdMinSince + 0.25f)
         {
             heldAmount   = juce::jmax (heldAmount, amount);
@@ -672,13 +541,6 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         // Keep the HOA state current, so a later switch to HOA starts from here
         rotPrevSteer = steerSmoothed;
         rotPrev.order = 0;   // forces a rebuild at the new order
-    }
-
-    learnHitsLive.store (timingAn.learnHitCount());
-    if (timingAn.isLearning())
-    {
-        learnSamples += numSamples;
-        learnAudioSeconds.store (learnSamples / sr);
     }
 
     viz_side.store    (blockSide);

@@ -15,7 +15,6 @@
       <FILE id="sWcBdT" name="PluginEditor.h" compile="0" resource="0" file="Source/PluginEditor.h"/>
       <FILE id="OmTh01" name="OrbitMath.h" compile="0" resource="0" file="Source/OrbitMath.h"/>
       <FILE id="OdTc01" name="OrbitDetect.h" compile="0" resource="0" file="Source/OrbitDetect.h"/>
-      <FILE id="OtMg01" name="OrbitTiming.h" compile="0" resource="0" file="Source/OrbitTiming.h"/>
       <FILE id="Sv1zCp" name="SphereVisualizer.cpp" compile="1" resource="0"
             file="Source/SphereVisualizer.cpp"/>
       <FILE id="Sv2zHd" name="SphereVisualizer.h" compile="0" resource="0"

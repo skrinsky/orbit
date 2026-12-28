@@ -39,12 +39,6 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
                 "How quickly the steering amount rises when the sidechain gets louder.");
     initSlider (gRelS,   gRelL,   "Gain Rel (ms)",  findParam ("gRel"), gRelA,
                 "How quickly the steering amount falls back when the sidechain gets quieter.");
-    initSlider (holdS,   holdL,   "Hold (ms)",      findParam ("hold"), holdA,
-                "After the sidechain peaks, keep the steering fully out this long (for example while "
-                "the sidechain decays), then let it swing back with the release times. 0 = no hold: "
-                "the steering follows the sidechain's level down. Auto Envelope / Learn set it from "
-                "the sidechain's decay, or to the gap between hits when there's no time to swing back "
-                "before the next one.");
     initSlider (aAtkS,   aAtkL,   "Angle Atk (ms)", findParam ("aAtk"), aAtkA,
                 "How quickly the main scene physically swings toward its new position. "
                 "Smooths the motion on top of Gain Atk.");
@@ -76,47 +70,55 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
         detectL.setTooltip (tip);
     }
 
-    // Timing: Learn and Auto
-    addAndMakeVisible (learnButton);
-    learnButton.setClickingTogglesState (false);
-    learnButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffff9f43));
-    learnButton.onClick = [this]
+    // ---- More timing: Hold and Tempo Sync (collapsed by default) ----
+    addAndMakeVisible (moreButton);
+    moreButton.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
+    moreButton.setColour (juce::ComboBox::outlineColourId, juce::Colours::transparentBlack);
+    moreButton.onClick = [this]
     {
-        if (audioProcessor.isLearning()) audioProcessor.stopLearn();
-        else                             audioProcessor.startLearn();
-        timerCallback();
+        audioProcessor.showMoreTiming = ! audioProcessor.showMoreTiming;
+        updateMoreTiming();
+        resized();
+        repaint();
     };
-    learnButton.setTooltip ("Press and play a typical passage (sidechain hits over the main scene). Learn "
-                            "finishes by itself after 8 hits above the threshold or 10 s of audio, or press Stop. "
-                            "It sets the timing from what it heard: attack from how fast the sidechain's hits rise; "
-                            "Hold from how long they take to decay, so the scene stays out until the sound has "
-                            "faded, then swings back in time for the next hit; if the hits come too fast for that, "
-                            "it stays out until the next hit instead. Angle times are slower for a sustained main "
-                            "scene. It also keeps the passage as the reference Auto Envelope adapts from. Only hits "
-                            "above the threshold count. Turn Auto Envelope on to use it.");
+    moreButton.setTooltip ("Extra timing settings: Hold, and Tempo Sync for Angle Rel and Hold.");
 
-    addAndMakeVisible (autoButton);
-    autoButton.setWantsKeyboardFocus (false);
-    if (auto* at = findParam ("autoTime"))
-        autoA = std::make_unique<juce::ButtonParameterAttachment> (*at, autoButton);
-    autoButton.setTooltip ("Auto Envelope: sets the attack and release times from the sound itself. "
-                           "Use Learn to set the sliders from a passage, and the timing keeps adapting from there "
-                           "as the material changes: when the sidechain gets punchier than in the reference, the "
-                           "times get shorter, and the other way round (1/4 to 4x the slider values). Without "
-                           "Learn, the first few hits are the reference. The sliders stay as they are; the line "
-                           "below shows the times in use. Off: the sliders are used exactly as set.");
+    initSlider (holdS, holdL, "Hold (ms)", findParam ("hold"), holdA,
+                "After the sidechain peaks, keep the steering fully out this long (for example while the "
+                "sidechain decays), then swing back with the release times. 0 = no hold: the steering "
+                "follows the sidechain's level down.");
+    holdS.setTextValueSuffix (" ms");
 
-    addAndMakeVisible (timingStatus);
-    timingStatus.setFont (juce::FontOptions (12.0f));
-    timingStatus.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.6f));
-    timingStatus.setJustificationType (juce::Justification::centredLeft);
-    timingStatus.setMinimumHorizontalScale (0.8f);
+    addChildComponent (syncButton);
+    syncButton.setWantsKeyboardFocus (false);
+    if (auto* sp = findParam ("sync"))
+        syncA = std::make_unique<juce::ButtonParameterAttachment> (*sp, syncButton);
+    syncButton.onClick = [this] { updateMoreTiming(); };
+    syncButton.setTooltip ("Set Angle Rel and Hold as note values of the project tempo instead of ms. "
+                           "Angle Rel = the time to swing (almost all the way) back: at 1/4 the scene is back "
+                           "one beat after the sidechain lets go. Bars follow the time signature.");
+
+    addChildComponent (tempoL);
+    tempoL.setFont (juce::FontOptions (12.0f));
+    tempoL.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.6f));
+
+    aRelNoteBox.addItemList (OrbitAudioProcessor::noteNames(), 1);
+    {
+        auto holdNames = OrbitAudioProcessor::noteNames();
+        holdNames.insert (0, "Off");
+        holdNoteBox.addItemList (holdNames, 1);
+    }
+    addChildComponent (aRelNoteBox);
+    addChildComponent (holdNoteBox);
+    if (auto* an = findParam ("aRelNote")) aRelNoteA = std::make_unique<juce::ComboBoxParameterAttachment> (*an, aRelNoteBox);
+    if (auto* hn = findParam ("holdNote")) holdNoteA = std::make_unique<juce::ComboBoxParameterAttachment> (*hn, holdNoteBox);
+    aRelNoteBox.setTooltip ("Tempo Sync is on: how long the scene takes to swing back, as a note value.");
+    holdNoteBox.setTooltip ("Tempo Sync is on: how long the steering stays fully out after the sidechain peaks.");
     startTimerHz (10);
 
     // Nice-to-have suffixes
     gAtkS.setTextValueSuffix (" ms");
     gRelS.setTextValueSuffix (" ms");
-    holdS.setTextValueSuffix (" ms");
     aAtkS.setTextValueSuffix (" ms");
     aRelS.setTextValueSuffix (" ms");
     const auto deg = juce::String (juce::CharPointer_UTF8 (" \xc2\xb0"));  // " °"
@@ -134,9 +136,10 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     };
     setDecimals (depthS, 2);
     for (auto* s : { &threshS, &rangeS, &maxAzS, &maxElS })                       setDecimals (*s, 1);
-    for (auto* s : { &gAtkS, &gRelS, &holdS, &aAtkS, &aRelS, &ptsS })             setDecimals (*s, 0);
+    for (auto* s : { &gAtkS, &gRelS, &aAtkS, &aRelS, &ptsS, &holdS })             setDecimals (*s, 0);
+    updateMoreTiming();
 
-    setSize (920, 504);   // last, so resized() sees every child
+    setSize (920, 470);   // last, so resized() sees every child
 }
 
 
@@ -248,14 +251,11 @@ void OrbitAudioProcessorEditor::paint (juce::Graphics& g)
     g.drawText ("dynamic spatial sidechain", juce::Rectangle<float> (x0 + 150.0f, cy - 7.0f, 260.0f, 20.0f),
                 juce::Justification::centredLeft);
 
-    // "Auto Envelope" section frame + header
-    if (! autoSection.isEmpty())
+    // "More timing" section frame (when open)
+    if (audioProcessor.showMoreTiming && ! moreSection.isEmpty())
     {
         g.setColour (juce::Colours::white.withAlpha (0.07f));
-        g.drawRoundedRectangle (autoSection.toFloat(), 8.0f, 1.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.55f));
-        g.setFont (juce::FontOptions (11.0f, juce::Font::bold).withKerningFactor (0.08f));
-        g.drawText ("AUTO ENVELOPE", autoSection.reduced (10, 5).removeFromTop (16), juce::Justification::centredLeft);
+        g.drawRoundedRectangle (moreSection.toFloat(), 8.0f, 1.0f);
     }
 
     // divider under the title
@@ -291,7 +291,6 @@ void OrbitAudioProcessorEditor::resized()
     placeRow (left,  depthL,  depthS);
     placeRow (left,  gAtkL,   gAtkS);
     placeRow (left,  gRelL,   gRelS);
-    placeRow (left,  holdL,   holdS);
 
     // Push toggle directly under the left column, lined up with the sliders
     left.removeFromTop (6);
@@ -305,35 +304,64 @@ void OrbitAudioProcessorEditor::resized()
     placeRow (right, ptsL,    ptsS);
     placeRow (right, detectL, detectBox);
 
-    // "Auto Envelope" section under both columns: header (drawn in paint), then
-    // [On] [Learn]  status
-    autoSection = getLocalBounds().reduced (12).withTrimmedTop (76 + 14 + 8 * 34)
-                                  .withTrimmedRight (360).withHeight (96).reduced (8, 0);
-    auto inner = autoSection.reduced (10, 6);
-    inner.removeFromTop (18);                                    // header text
-    auto row = inner.removeFromTop (28);
-    autoButton.setBounds (row.removeFromLeft (70));
-    learnButton.setBounds (row.removeFromLeft (80).reduced (0, 2));
-    row.removeFromLeft (10);
-    timingStatus.setBounds (row.getX(), row.getY() - 4, row.getWidth(), 40);
+    // When synced, the Angle Rel note menu sits where its slider is
+    aRelNoteBox.setBounds (aRelS.getBounds().withWidth (juce::jmin (140, aRelS.getWidth())));
+
+    // "More timing" toggle, and the section under it
+    auto moreArea = getLocalBounds().reduced (12).withTrimmedTop (76 + 14 + 7 * 34)
+                                    .withTrimmedRight (360).reduced (8, 0);
+    moreButton.setBounds (moreArea.removeFromTop (24).withWidth (140));
+    moreButton.setButtonText (juce::String (juce::CharPointer_UTF8 (audioProcessor.showMoreTiming ? "\xe2\x96\xbe More timing"
+                                                                                                 : "\xe2\x96\xb8 More timing")));
+    moreSection = moreArea.removeFromTop (2 * 34 + 8);
+    auto sec = moreSection.reduced (4, 4);
+    auto half = sec.getWidth() / 2;
+    auto holdRow = sec.removeFromTop (28).withWidth (half);
+    holdL.setBounds (holdRow.removeFromLeft (110));
+    holdS.setBounds (holdRow.reduced (4, 2));
+    holdNoteBox.setBounds (holdS.getBounds().withWidth (juce::jmin (140, holdS.getWidth())));
+    sec.removeFromTop (6);
+    auto syncRow = sec.removeFromTop (28);
+    syncRow.removeFromLeft (110);
+    syncButton.setBounds (syncRow.removeFromLeft (120));
+    tempoL.setBounds (syncRow);
+}
+
+void OrbitAudioProcessorEditor::updateMoreTiming()
+{
+    const bool more = audioProcessor.showMoreTiming;
+    const bool sync = syncButton.getToggleState();
+
+    holdL.setVisible (more);
+    holdS.setVisible (more && ! sync);
+    holdNoteBox.setVisible (more && sync);
+    syncButton.setVisible (more);
+    tempoL.setVisible (more);
+
+    aRelL.setText (sync ? "Angle Rel (sync)" : "Angle Rel (ms)", juce::dontSendNotification);
+    aRelS.setVisible (! sync);          // in the main view: slider in ms, or the note menu
+    aRelNoteBox.setVisible (sync);
 }
 
 void OrbitAudioProcessorEditor::timerCallback()
 {
-    const bool learning = audioProcessor.isLearning();
-    learnButton.setEnabled (autoButton.getToggleState() || learning);   // Learn belongs to Auto Envelope
-    learnButton.setToggleState (learning, juce::dontSendNotification);
-    learnButton.setButtonText (learning ? "Stop" : "Learn");
+    // Tempo Sync can be switched by the host (automation), so keep the view in step
+    const bool sync = syncButton.getToggleState();
+    if (aRelNoteBox.isVisible() != sync)
+        updateMoreTiming();
 
-    OrbitAudioProcessor::VizState v;
-    audioProcessor.getVizState (v);
-    juce::String text = audioProcessor.getTimingStatus();
-    if (v.autoTiming)
-        text << "\nIn use: Gain " << juce::String (v.timing.gAtk, 0) << " / " << juce::String (v.timing.gRel, 0)
-             << " ms, Hold " << juce::String (v.timing.hold, 0)
-             << " ms, Angle " << juce::String (v.timing.aAtk, 0) << " / " << juce::String (v.timing.aRel, 0) << " ms";
-    if (timingStatus.getText() != text)
-        timingStatus.setText (text, juce::dontSendNotification);
+    if (tempoL.isVisible())
+    {
+        OrbitAudioProcessor::VizState v;
+        audioProcessor.getVizState (v);
+        juce::String t = juce::String (v.bpm, 1) + " BPM " + juce::String (v.tsNum) + "/" + juce::String (v.tsDen);
+        if (! v.tempoFromHost) t << " (no tempo from the host)";
+        if (sync)
+            t << ": Angle Rel " << juce::String (v.angRelMsInUse, 0) << " ms, Hold "
+              << juce::String (v.holdMsInUse, 0) << " ms";
+        if (tempoL.getText() != t)
+            tempoL.setText (t, juce::dontSendNotification);
+    }
 }
 
 juce::RangedAudioParameter* OrbitAudioProcessorEditor::findParam (const juce::String& paramID)

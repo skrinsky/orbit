@@ -13,9 +13,7 @@
 
 #include "OrbitMath.h"
 #include "OrbitDetect.h"
-#include "OrbitTiming.h"
-class OrbitAudioProcessor : public juce::AudioProcessor,
-                            private juce::Timer
+class OrbitAudioProcessor : public juce::AudioProcessor
 {
 public:
     using Vec3 = orbit::Vec3;
@@ -74,28 +72,17 @@ public:
         float rangeDb = 12;               // current range, for the meter
         bool  push = true;
         int   mainOrder = 1, sideOrder = 1; // ambisonic orders of the current layout (0 = unsupported)
-        orbit::Timings timing;              // timing in use (the sliders, or Auto's scaled values)
-        bool  autoTiming = false;           // Auto is on and has a reference to scale from
+        float angRelMsInUse = 350, holdMsInUse = 0;   // after Tempo Sync
+        double bpm = 120; int tsNum = 4, tsDen = 4;   // host tempo (or the fallback)
+        bool  tempoFromHost = false;
     };
     void getVizState (VizState& out) const;
 
-    // ---- Learn (message thread) -------------------------------------------------------
-    // Learn listens to the material, then sets the four timing sliders from what it
-    // heard and keeps it as Auto's reference. See OrbitTiming.h.
-    void startLearn();
-    void stopLearn();                                  // result applied shortly after (timer)
-    void cancelLearn();                                // stop without changing anything
-    bool isLearning() const        { return learnActive.load(); }
-    int  learnHitsSoFar() const    { return learnHitsLive.load(); }
-    juce::String getTimingStatus() const;              // one line for the editor
-
-    static constexpr int    kLearnHits    = 8;         // Learn finishes by itself after this many hits
-    static constexpr double kLearnSeconds = 10.0;      // ... or after this much audio, whichever comes first
-
-    // Auto's reference (saved with the session)
-    orbit::EnvelopeStats getTimingReference() const;
-    void setTimingReference (const orbit::EnvelopeStats& s, bool valid);
-    bool hasTimingReference() const { return refValid.load(); }
+    // ---- Tempo Sync ------------------------------------------------------------
+    // Note values for Angle Rel and Hold. Bars follow the time signature.
+    static juce::StringArray noteNames();               // "1/16" ... "4 bars"
+    static double noteBeats (int index, int tsNum, int tsDen);   // in quarter-note beats
+    bool showMoreTiming = false;                         // editor: "More timing" expanded
 
 
 private:
@@ -119,6 +106,9 @@ private:
     juce::AudioParameterFloat* gainAtkMs  = nullptr;  // ms
     juce::AudioParameterFloat* gainRelMs  = nullptr;  // ms
     juce::AudioParameterFloat* holdMs     = nullptr;  // ms: steering stays at its peak this long
+    juce::AudioParameterBool*  tempoSync  = nullptr;  // Angle Rel / Hold as note values
+    juce::AudioParameterChoice* aRelNote  = nullptr;  // synced Angle Rel
+    juce::AudioParameterChoice* holdNote  = nullptr;  // synced Hold ("Off" + note values)
     juce::AudioParameterFloat* angAtkMs   = nullptr;  // ms
     juce::AudioParameterFloat* angRelMs   = nullptr;  // ms
     juce::AudioParameterFloat* maxAzDeg   = nullptr;  // deg
@@ -126,7 +116,6 @@ private:
     juce::AudioParameterBool*  pushMode   = nullptr;  // push vs pull
     juce::AudioParameterInt*   numPoints  = nullptr;  // 8..128
     juce::AudioParameterChoice* detectMode = nullptr; // 0 = Average, 1 = Loudest
-    juce::AudioParameterBool*  autoTime   = nullptr;  // Auto timing on/off
 
 
     // Analysis/rotation state
@@ -138,6 +127,10 @@ private:
     float  heldAmount = 0.0f;   // steering amount with Hold applied
     float  holdMinSince = 0.0f; // lowest amount since the hold started (to spot a new hit)
     int    holdCounter = 0;     // samples of hold left
+    std::atomic<float> viz_aRelInUse { 350 }, viz_holdInUse { 0 };
+    std::atomic<double> viz_bpm { 120 };
+    std::atomic<int>   viz_tsNum { 4 }, viz_tsDen { 4 };
+    std::atomic<bool>  viz_tempoFromHost { false };
     float  sideMsW = 0.0f;      // sidechain W (omni) mean square, ~20 ms
     Vec3   steerSmoothed;       // smoothed steering rotation vector (axis * angle, radians)
 
@@ -152,26 +145,6 @@ private:
     int numActivePoints = 0;
     std::array<Vec3, kMaxPoints> points{};                  // virtual point unit vectors
     orbit::SceneDetector detSide, detMain;                  // per-scene beams, RMS, Loudest lock
-
-    // ---- Timing analysis (Learn / Auto) ----
-    void timerCallback() override;                          // applies a finished Learn
-    orbit::TimingAnalyzer timingAn;                         // audio thread only
-    orbit::Timings autoTimings;                             // Auto's smoothed values (audio thread)
-    bool   autoWasOn = false;
-    std::atomic<int>   learnCmd { 0 };                      // 1 = start, 2 = stop, 3 = cancel (UI -> audio)
-    std::atomic<bool>  learnActive { false }, learnResultReady { false };
-    std::atomic<int>   learnHitsLive { 0 };
-    std::atomic<double> learnAudioSeconds { 0.0 };          // audio heard since Learn started
-    double learnSamples = 0.0;                              // audio thread
-    std::atomic<float> learnedRise { 0 }, learnedDecay { 0 }, learnedGap { 0 }, learnedSustain { 0.5f };
-    std::atomic<int>   learnedHits { 0 };
-    std::atomic<bool>  refValid { false };                  // Auto's reference (UI writes, audio reads)
-    std::atomic<float> refRise { 0 }, refDecay { 0 }, refGap { 0 }, refSustain { 0.5f };
-    std::atomic<int>   refHits { 0 };
-    std::atomic<float> viz_gAtk { 10 }, viz_gRel { 80 }, viz_aAtk { 40 }, viz_aRel { 350 }, viz_hold { 0 };
-    std::atomic<bool>  viz_auto { false };
-    double learnStartedMs = 0.0;                            // message thread
-    juce::String learnMessage;                              // message thread
     void configureDetectors (int mainOrder, int sideOrder); // rebuild beams for these orders
 
     //==============================================================================

@@ -120,19 +120,19 @@ Target in the Release build: under 5% of a core at 3rd order and under 15% at 7t
 
 ---
 
-## Extra: Learn / Auto timing (added 2026-12-27, done)
+## Extra: Hold and Tempo Sync (2026-12-27, done)
 
-Suggests Gain Atk/Rel and Angle Atk/Rel from the material (`OrbitTiming.h`, tested in `Tests/timing_test.cpp` and `OrbitHarness timing`).
-- **Measured:** sidechain hits (onset = level jumps 6 dB above the recent floor, or above the dip since the last peak; only hits reaching the threshold count): rise time, decay time (−20 dB or down to the threshold), gap between hits. Main scene: sustain (share of time within 10 dB of its recent peak).
-- **Decay** is the full decay: until −40 dB or back at the level before the hit (or the next hit).
-- **Hold (ms)** parameter (0–2000, default 0 = no hold, exactly the old behaviour): the steering stays at its peak this long after the sidechain peaks, then releases. A clear new rise restarts it.
-- **Mapping:** Gain Atk = rise / 2.3; Angle Atk = Gain Atk × (2 + 6·sustain). If there's room to swing back before the next hit (gap − decay ≥ 80 ms and ≥ ¼ gap): Hold = decay, Angle Rel = room / 3 × (0.6 + 0.4·sustain), Gain Rel = Angle Rel / 2. Otherwise (fast tempo, long decays) it stays out until the next hit: Hold = 1.25 × gap, Gain Rel = decay / 2.3, Angle Rel = Gain Rel × (1.5 + 2.5·sustain).
-- **Learn** finishes by itself after 8 hits or 10 s of audio (counted in audio, so it can be started before pressing play; 60 s wall-clock safety net).
-- UI: an **Auto Envelope** section (on/off, Learn, status line). Learn only works while Auto Envelope is on; switching it off cancels a Learn in progress. Off = the sliders exactly as set.
-- **Learn** (button, not a parameter): listen, then set the four sliders and keep what it heard as the reference (saved with the session).
-- **Auto Envelope** (parameter `autoTime`, first called Auto Timing): effective time = slider × (suggestion now / suggestion for the reference), limited to 1/4–4×, gliding over about 1 s. It never writes the parameters. Without Learn, the first 4 hits become the reference. Off = exactly the sliders (FOA output unchanged).
-- Examples (Gain Atk / Gain Rel / Hold / Angle Atk / Angle Rel): kick every 500 ms over a pad → 3 / 45 / 227 / 25 / 91 ms (out for the decay, back before the next kick); hi-hat 16ths → 2 / 31 / 156 / 15 / 123 ms (stays out); short kick every second → 2 / 155 / 71 / 18 / 310 ms.
-- Processor tests (`OrbitProcTest`): Auto on/off/on, a slider moved while off, Learn finishing by itself, Hold keeping the steering out for the decay.
+- **Learn / Auto timing was tried and removed**: it set the angle release far too short. Notes
+  and what to do differently: `OrbitHOA/notes/auto-envelope-shelved.md` (code at commit `5e31ea9`).
+- **Hold (ms)**, 0–2000, default 0 = no change: after the sidechain peaks the steering stays fully
+  out this long (e.g. while the sidechain decays), then releases. A clear new rise restarts it.
+- **Tempo Sync** (off by default): Angle Rel and Hold as note values of the host tempo
+  (1/16, 1/8, 1/4, 1/2, 1 bar, 2 bars, 4 bars; bars follow the time signature). A synced Angle
+  Rel is the time to swing ~95% back (3 time constants): at 1/4, the scene is back one beat after
+  the sidechain lets go. No tempo from the host -> 120 BPM 4/4.
+- UI: both sit in a collapsible **More timing** section (closed by default); with Sync on, Angle
+  Rel's slider becomes a note menu, and the section shows the tempo and the times in use.
+- Tests: `OrbitProcTest holdWaits tempoSync`; `OrbitProcTest snapshot <dir>` renders the editor.
 
 ## Risks / open questions
 

@@ -21,7 +21,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
-    void timerCallback() override;   // Learn button state + timing status line
+    void timerCallback() override;   // Tempo Sync: swap sliders for note menus, tempo readout
     
     
 private:
@@ -41,29 +41,34 @@ private:
     juce::ToggleButton pushButton {"Push (away)"};
 
     juce::Slider threshS, rangeS, depthS;
-    juce::Slider gAtkS, gRelS, holdS, aAtkS, aRelS;
+    juce::Slider gAtkS, gRelS, aAtkS, aRelS;
     juce::Slider maxAzS, maxElS, ptsS;
 
 
     juce::Label  threshL, rangeL, depthL;
-    juce::Label  gAtkL, gRelL, holdL, aAtkL, aRelL;
+    juce::Label  gAtkL, gRelL, aAtkL, aRelL;
     juce::Label  maxAzL, maxElL, ptsL;
 
     juce::ComboBox detectBox;   // Average / Loudest
     juce::Label    detectL;
     std::unique_ptr<juce::ComboBoxParameterAttachment> detectA;
 
-    // Timing: Learn (one-shot) and Auto (continuous)
-    juce::TextButton   learnButton { "Learn" };
-    juce::ToggleButton autoButton  { "On" };
-    juce::Label        timingStatus;
-    juce::Rectangle<int> autoSection;   // framed "Auto Envelope" section (drawn in paint)
-    std::unique_ptr<juce::ButtonParameterAttachment> autoA;
+    // "More timing" (collapsed by default): Hold and Tempo Sync
+    juce::TextButton   moreButton;
+    juce::Slider       holdS;
+    juce::Label        holdL, tempoL;
+    juce::ToggleButton syncButton { "Tempo Sync" };
+    juce::ComboBox     aRelNoteBox, holdNoteBox;   // shown instead of the sliders when synced
+    juce::Rectangle<int> moreSection;
+    std::unique_ptr<juce::SliderParameterAttachment>   holdA;
+    std::unique_ptr<juce::ButtonParameterAttachment>   syncA;
+    std::unique_ptr<juce::ComboBoxParameterAttachment> aRelNoteA, holdNoteA;
+    void updateMoreTiming();          // visibility of the section and of slider vs note menu
 
     // Attachments
     std::unique_ptr<juce::ButtonParameterAttachment> pushA;
     std::unique_ptr<juce::SliderParameterAttachment> threshA, rangeA, depthA;
-    std::unique_ptr<juce::SliderParameterAttachment> gAtkA, gRelA, holdA, aAtkA, aRelA;
+    std::unique_ptr<juce::SliderParameterAttachment> gAtkA, gRelA, aAtkA, aRelA;
     std::unique_ptr<juce::SliderParameterAttachment> maxAzA, maxElA, ptsA;
 
     // Shows the hover explanations (setTooltip on each control)
