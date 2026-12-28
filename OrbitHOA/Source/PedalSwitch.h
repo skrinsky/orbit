@@ -80,11 +80,23 @@ public:
         juce::PathStrokeType (w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)
             .createStrokedPath (rod, rodLine);
 
-        g.setColour (juce::Colours::black.withAlpha (0.3f));
-        g.fillPath (rod, juce::AffineTransform::translation (dir * 1.0f, 2.0f));
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffc4c9cf), c.x, tip.y - w * 0.5f,
-                                                 juce::Colour (0xff5c6168), c.x, tip.y + w * 0.5f, false));
+        // knob on the end, a little wider than the rod
+        const float kr = w * 0.72f;
+        auto knob = juce::Rectangle<float> (kr * 2, kr * 2).withCentre (tip);
+
+        // light shadow under rod and knob
+        g.setColour (juce::Colours::black.withAlpha (0.16f));
+        g.fillPath (rod, juce::AffineTransform::translation (dir * 0.8f, 1.6f));
+        g.fillEllipse (knob.translated (dir * 0.8f, 1.6f));
+
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd3d7dc), c.x, tip.y - w * 0.5f,
+                                                 juce::Colour (0xff80868d), c.x, tip.y + w * 0.5f, false));
         g.fillPath (rod);
+
+        // knob: lit from the top left, no dark rim
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffeef0f3), knob.getX() + kr * 0.6f, knob.getY() + kr * 0.5f,
+                                                 juce::Colour (0xff8a9097), knob.getRight(), knob.getBottom(), true));
+        g.fillEllipse (knob);
     }
 
 private:
