@@ -2,7 +2,7 @@
 
 <JUCERPROJECT id="OrbHx7" name="OrbitHOA" projectType="audioplug"
               useAppConfig="0" addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1"
-              pluginManufacturer="summerk" pluginName="Orbit" pluginCode="OrbH" bundleIdentifier="com.summerk.OrbitHOA" pluginDesc="Uses the ambisonic (AmbiX, 1st to 7th order) signal of one sound scene to dynamically push/pull another."
+              pluginManufacturer="summerk" pluginManufacturerCode="SUMK" pluginName="Orbit" pluginCode="OrbH" bundleIdentifier="com.summerk.OrbitHOA" pluginDesc="Uses the ambisonic (AmbiX, 1st to 7th order) signal of one sound scene to dynamically push/pull another."
               companyName="summerk" companyWebsite="www.summerkrinsky.com">
   <MAINGROUP id="PpzWjH" name="OrbitHOA">
     <GROUP id="{C7911734-35DC-0F66-317C-63362FD86EDC}" name="Source">
