@@ -11,6 +11,7 @@
 
 #include "PluginProcessor.h"
 #include "SphereVisualizer.h"
+#include "PedalSwitch.h"
 
 class OrbitAudioProcessorEditor : public juce::AudioProcessorEditor,
                                   private juce::Timer
@@ -38,8 +39,8 @@ private:
     SphereVisualizer sphere { audioProcessor };   // declared after audioProcessor
 
     // Controls
-    // Push | Pull switch (two segments, one bool parameter: true = push)
-    juce::TextButton pushSeg { "Push" }, pullSeg { "Pull" };
+    // Push | Pull switch, drawn like a pedal's toggle (one bool parameter: on = push)
+    PedalSwitch      dirSwitch { "PUSH", "PULL" };
     juce::Label      dirL;
 
     juce::Slider threshS, rangeS, depthS;
@@ -66,7 +67,7 @@ private:
     void updateMoreTiming();          // slider vs note menu for Angle Rel and Hold
 
     // Attachments
-    std::unique_ptr<juce::ParameterAttachment> pushA;
+    std::unique_ptr<juce::ButtonParameterAttachment> pushA;
     std::unique_ptr<juce::SliderParameterAttachment> threshA, rangeA, depthA;
     std::unique_ptr<juce::SliderParameterAttachment> gAtkA, gRelA, aAtkA, aRelA;
     std::unique_ptr<juce::SliderParameterAttachment> maxAzA, maxElA, ptsA;

@@ -144,9 +144,10 @@ static void snapshot (const juce::String& dir)
     auto save = [&] (const char* name, bool sync)
     {
         param (p, "sync")->setValueNotifyingHost (sync ? 1.0f : 0.0f);
+        param (p, "push")->setValueNotifyingHost (sync ? 0.0f : 1.0f);   // second picture: Pull
         std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
         juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
-        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
         juce::File f (dir + "/" + name);
         f.deleteFile();
         juce::FileOutputStream os (f);

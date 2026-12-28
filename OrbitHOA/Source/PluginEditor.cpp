@@ -17,32 +17,11 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     addAndMakeVisible (dirL);
     dirL.setText ("Direction", juce::dontSendNotification);
     dirL.setJustificationType (juce::Justification::centredRight);
-    for (auto* b : { &pushSeg, &pullSeg })
-    {
-        addAndMakeVisible (*b);
-        b->setClickingTogglesState (true);
-        b->setRadioGroupId (1001);
-        b->setWantsKeyboardFocus (false);
-        b->setColour (juce::TextButton::buttonColourId,   juce::Colours::white.withAlpha (0.06f));
-        b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a9fd0));
-        b->setColour (juce::TextButton::textColourOffId,  juce::Colours::white.withAlpha (0.6f));
-        b->setColour (juce::TextButton::textColourOnId,   juce::Colours::white);
-    }
-    pushSeg.setConnectedEdges (juce::Button::ConnectedOnRight);
-    pullSeg.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    addAndMakeVisible (dirSwitch);
     if (auto* push = findParam ("push"))
-    {
-        pushA = std::make_unique<juce::ParameterAttachment> (*push, [this] (float v)
-        {
-            pushSeg.setToggleState (v >= 0.5f, juce::dontSendNotification);
-            pullSeg.setToggleState (v <  0.5f, juce::dontSendNotification);
-        });
-        pushA->sendInitialUpdate();
-        pushSeg.onClick = [this] { if (pushSeg.getToggleState()) pushA->setValueAsCompleteGesture (1.0f); };
-        pullSeg.onClick = [this] { if (pullSeg.getToggleState()) pushA->setValueAsCompleteGesture (0.0f); };
-    }
-    pushSeg.setTooltip ("Push: move the main scene AWAY from the sidechain.");
-    pullSeg.setTooltip ("Pull: move the main scene TOWARD the sidechain.");
+        pushA = std::make_unique<juce::ButtonParameterAttachment> (*push, dirSwitch);
+    dirSwitch.setTooltip ("Push: move the main scene AWAY from the sidechain. "
+                          "Pull: move it TOWARD the sidechain. Click to flip.");
 
     // Sliders (the last argument is the hover explanation)
     initSlider (threshS, threshL, "Threshold (dB)", findParam ("threshDb"), threshA,
@@ -140,7 +119,9 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     // (full float precision), so replace it after the attachments exist.
     auto setDecimals = [] (juce::Slider& s, int places)
     {
-        s.textFromValueFunction = [places] (double v) { return juce::String (v, places); };
+        // (juce::String (v, 0) would print full precision, so whole numbers are rounded instead)
+        s.textFromValueFunction = [places] (double v) { return places > 0 ? juce::String (v, places)
+                                                                           : juce::String (juce::roundToInt (v)); };
         s.updateText();
     };
     setDecimals (depthS, 2);
@@ -298,11 +279,9 @@ void OrbitAudioProcessorEditor::resized()
     // Push | Pull switch under the left column
     left.removeFromTop (6);
     {
-        auto row = left.removeFromTop (28);
+        auto row = left.removeFromTop (44);
         dirL.setBounds (row.removeFromLeft (110));
-        row = row.reduced (4, 2).withWidth (juce::jmin (150, row.getWidth() - 8));
-        pushSeg.setBounds (row.removeFromLeft (row.getWidth() / 2));
-        pullSeg.setBounds (row);
+        dirSwitch.setBounds (row.withWidth (juce::jmin (180, row.getWidth())));
     }
 
     // Right column
@@ -320,6 +299,7 @@ void OrbitAudioProcessorEditor::resized()
 
     // Tempo Sync toggle next to Push | Pull; its tempo readout under it (only when synced)
     right.removeFromTop (6);
+    right.removeFromTop (8);   // centred on the Push / Pull switch
     syncButton.setBounds (right.removeFromTop (28).withTrimmedLeft (110).reduced (4, 2));
     tempoL.setBounds (right.removeFromTop (34).withTrimmedLeft (40));
 }
@@ -351,8 +331,8 @@ void OrbitAudioProcessorEditor::timerCallback()
         audioProcessor.getVizState (v);
         juce::String t = juce::String (v.bpm, 1) + " BPM " + juce::String (v.tsNum) + "/" + juce::String (v.tsDen);
         if (! v.tempoFromHost) t << " (no host tempo)";
-        t << "\nAngle Rel " << juce::String (v.angRelMsInUse, 0) << " ms, Hold "
-          << juce::String (v.holdMsInUse, 0) << " ms";
+        t << "\nAngle Rel " << juce::roundToInt (v.angRelMsInUse) << " ms, Hold "
+          << juce::roundToInt (v.holdMsInUse) << " ms";
         if (tempoL.getText() != t)
             tempoL.setText (t, juce::dontSendNotification);
     }
