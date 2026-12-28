@@ -53,17 +53,15 @@ private:
     juce::Label    detectL;
     std::unique_ptr<juce::ComboBoxParameterAttachment> detectA;
 
-    // "More timing" (collapsed by default): Hold and Tempo Sync
-    juce::TextButton   moreButton;
+    // Hold and Tempo Sync
     juce::Slider       holdS;
     juce::Label        holdL, tempoL;
     juce::ToggleButton syncButton { "Tempo Sync" };
     juce::ComboBox     aRelNoteBox, holdNoteBox;   // shown instead of the sliders when synced
-    juce::Rectangle<int> moreSection;
     std::unique_ptr<juce::SliderParameterAttachment>   holdA;
     std::unique_ptr<juce::ButtonParameterAttachment>   syncA;
     std::unique_ptr<juce::ComboBoxParameterAttachment> aRelNoteA, holdNoteA;
-    void updateMoreTiming();          // visibility of the section and of slider vs note menu
+    void updateMoreTiming();          // slider vs note menu for Angle Rel and Hold
 
     // Attachments
     std::unique_ptr<juce::ButtonParameterAttachment> pushA;

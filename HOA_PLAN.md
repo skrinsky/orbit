@@ -130,8 +130,8 @@ Target in the Release build: under 5% of a core at 3rd order and under 15% at 7t
   (1/16, 1/8, 1/4, 1/2, 1 bar, 2 bars, 4 bars; bars follow the time signature). A synced Angle
   Rel is the time to swing ~95% back (3 time constants): at 1/4, the scene is back one beat after
   the sidechain lets go. No tempo from the host -> 120 BPM 4/4.
-- UI: both sit in a collapsible **More timing** section (closed by default); with Sync on, Angle
-  Rel's slider becomes a note menu, and the section shows the tempo and the times in use.
+- UI: Hold sits under Gain Rel and the Tempo Sync toggle next to Push, always visible; with Sync on, Angle
+  Rel and Hold become note menus, and a line under the toggles shows the tempo and the times in use.
 - Tests: `OrbitProcTest holdWaits tempoSync`; `OrbitProcTest snapshot <dir>` renders the editor.
 
 ## Risks / open questions

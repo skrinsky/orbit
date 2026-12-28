@@ -141,9 +141,8 @@ static void snapshot (const juce::String& dir)
     OrbitAudioProcessor p;
     p.setPlayConfigDetails (8, 4, 48000.0, 512);
     p.prepareToPlay (48000.0, 512);
-    auto save = [&] (const char* name, bool more, bool sync)
+    auto save = [&] (const char* name, bool sync)
     {
-        p.showMoreTiming = more;
         param (p, "sync")->setValueNotifyingHost (sync ? 1.0f : 0.0f);
         std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
         juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
@@ -154,9 +153,8 @@ static void snapshot (const juce::String& dir)
         juce::PNGImageFormat().writeImageToStream (img, os);
         std::printf ("  wrote %s (%dx%d)\n", f.getFullPathName().toRawUTF8(), img.getWidth(), img.getHeight());
     };
-    save ("editor_collapsed.png", false, false);
-    save ("editor_more.png",      true,  false);
-    save ("editor_more_sync.png", true,  true);
+    save ("editor.png",      false);
+    save ("editor_sync.png", true);
 }
 
 int main (int argc, char** argv)

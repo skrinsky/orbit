@@ -70,26 +70,14 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
         detectL.setTooltip (tip);
     }
 
-    // ---- More timing: Hold and Tempo Sync (collapsed by default) ----
-    addAndMakeVisible (moreButton);
-    moreButton.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
-    moreButton.setColour (juce::ComboBox::outlineColourId, juce::Colours::transparentBlack);
-    moreButton.onClick = [this]
-    {
-        audioProcessor.showMoreTiming = ! audioProcessor.showMoreTiming;
-        updateMoreTiming();
-        resized();
-        repaint();
-    };
-    moreButton.setTooltip ("Extra timing settings: Hold, and Tempo Sync for Angle Rel and Hold.");
-
+    // ---- Hold and Tempo Sync ----
     initSlider (holdS, holdL, "Hold (ms)", findParam ("hold"), holdA,
                 "After the sidechain peaks, keep the steering fully out this long (for example while the "
                 "sidechain decays), then swing back with the release times. 0 = no hold: the steering "
                 "follows the sidechain's level down.");
     holdS.setTextValueSuffix (" ms");
 
-    addChildComponent (syncButton);
+    addAndMakeVisible (syncButton);
     syncButton.setWantsKeyboardFocus (false);
     if (auto* sp = findParam ("sync"))
         syncA = std::make_unique<juce::ButtonParameterAttachment> (*sp, syncButton);
@@ -98,7 +86,7 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
                            "Angle Rel = the time to swing (almost all the way) back: at 1/4 the scene is back "
                            "one beat after the sidechain lets go. Bars follow the time signature.");
 
-    addChildComponent (tempoL);
+    addAndMakeVisible (tempoL);
     tempoL.setFont (juce::FontOptions (12.0f));
     tempoL.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.6f));
 
@@ -251,13 +239,6 @@ void OrbitAudioProcessorEditor::paint (juce::Graphics& g)
     g.drawText ("dynamic spatial sidechain", juce::Rectangle<float> (x0 + 150.0f, cy - 7.0f, 260.0f, 20.0f),
                 juce::Justification::centredLeft);
 
-    // "More timing" section frame (when open)
-    if (audioProcessor.showMoreTiming && ! moreSection.isEmpty())
-    {
-        g.setColour (juce::Colours::white.withAlpha (0.07f));
-        g.drawRoundedRectangle (moreSection.toFloat(), 8.0f, 1.0f);
-    }
-
     // divider under the title
     g.setColour (juce::Colours::white.withAlpha (0.08f));
     g.fillRect (juce::Rectangle<float> (20.0f, 74.0f, (float) getWidth() - 40.0f, 1.0f));
@@ -291,6 +272,7 @@ void OrbitAudioProcessorEditor::resized()
     placeRow (left,  depthL,  depthS);
     placeRow (left,  gAtkL,   gAtkS);
     placeRow (left,  gRelL,   gRelS);
+    placeRow (left,  holdL,   holdS);
 
     // Push toggle directly under the left column, lined up with the sliders
     left.removeFromTop (6);
@@ -307,36 +289,22 @@ void OrbitAudioProcessorEditor::resized()
     // When synced, the Angle Rel note menu sits where its slider is
     aRelNoteBox.setBounds (aRelS.getBounds().withWidth (juce::jmin (140, aRelS.getWidth())));
 
-    // "More timing" toggle, and the section under it
-    auto moreArea = getLocalBounds().reduced (12).withTrimmedTop (76 + 14 + 7 * 34)
-                                    .withTrimmedRight (360).reduced (8, 0);
-    moreButton.setBounds (moreArea.removeFromTop (24).withWidth (140));
-    moreButton.setButtonText (juce::String (juce::CharPointer_UTF8 (audioProcessor.showMoreTiming ? "\xe2\x96\xbe More timing"
-                                                                                                 : "\xe2\x96\xb8 More timing")));
-    moreSection = moreArea.removeFromTop (2 * 34 + 8);
-    auto sec = moreSection.reduced (4, 4);
-    auto half = sec.getWidth() / 2;
-    auto holdRow = sec.removeFromTop (28).withWidth (half);
-    holdL.setBounds (holdRow.removeFromLeft (110));
-    holdS.setBounds (holdRow.reduced (4, 2));
     holdNoteBox.setBounds (holdS.getBounds().withWidth (juce::jmin (140, holdS.getWidth())));
-    sec.removeFromTop (6);
-    auto syncRow = sec.removeFromTop (28);
-    syncRow.removeFromLeft (110);
-    syncButton.setBounds (syncRow.removeFromLeft (120));
-    tempoL.setBounds (syncRow);
+
+    // Tempo Sync toggle next to Push, the tempo readout under both
+    right.removeFromTop (6);
+    syncButton.setBounds (right.removeFromTop (28).withTrimmedLeft (110).reduced (4, 2));
+    left.removeFromTop (4);
+    tempoL.setBounds (left.removeFromTop (20).withTrimmedLeft (110).withRight (right.getRight()));
 }
 
 void OrbitAudioProcessorEditor::updateMoreTiming()
 {
-    const bool more = audioProcessor.showMoreTiming;
     const bool sync = syncButton.getToggleState();
 
-    holdL.setVisible (more);
-    holdS.setVisible (more && ! sync);
-    holdNoteBox.setVisible (more && sync);
-    syncButton.setVisible (more);
-    tempoL.setVisible (more);
+    holdL.setText (sync ? "Hold (sync)" : "Hold (ms)", juce::dontSendNotification);
+    holdS.setVisible (! sync);          // slider in ms, or the note menu
+    holdNoteBox.setVisible (sync);
 
     aRelL.setText (sync ? "Angle Rel (sync)" : "Angle Rel (ms)", juce::dontSendNotification);
     aRelS.setVisible (! sync);          // in the main view: slider in ms, or the note menu

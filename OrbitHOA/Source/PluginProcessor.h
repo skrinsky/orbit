@@ -82,7 +82,6 @@ public:
     // Note values for Angle Rel and Hold. Bars follow the time signature.
     static juce::StringArray noteNames();               // "1/16" ... "4 bars"
     static double noteBeats (int index, int tsNum, int tsDen);   // in quarter-note beats
-    bool showMoreTiming = false;                         // editor: "More timing" expanded
 
 
 private:
