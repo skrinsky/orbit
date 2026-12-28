@@ -38,7 +38,9 @@ private:
     SphereVisualizer sphere { audioProcessor };   // declared after audioProcessor
 
     // Controls
-    juce::ToggleButton pushButton {"Push (away)"};
+    // Push | Pull switch (two segments, one bool parameter: true = push)
+    juce::TextButton pushSeg { "Push" }, pullSeg { "Pull" };
+    juce::Label      dirL;
 
     juce::Slider threshS, rangeS, depthS;
     juce::Slider gAtkS, gRelS, aAtkS, aRelS;
@@ -64,7 +66,7 @@ private:
     void updateMoreTiming();          // slider vs note menu for Angle Rel and Hold
 
     // Attachments
-    std::unique_ptr<juce::ButtonParameterAttachment> pushA;
+    std::unique_ptr<juce::ParameterAttachment> pushA;
     std::unique_ptr<juce::SliderParameterAttachment> threshA, rangeA, depthA;
     std::unique_ptr<juce::SliderParameterAttachment> gAtkA, gRelA, aAtkA, aRelA;
     std::unique_ptr<juce::SliderParameterAttachment> maxAzA, maxElA, ptsA;

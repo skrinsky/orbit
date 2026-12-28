@@ -13,16 +13,36 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
 {
     addAndMakeVisible (sphere);
 
-    // Toggle
-    addAndMakeVisible (pushButton);
-    pushButton.setButtonText ("Push (away)");
-    pushButton.setClickingTogglesState (true);
-    pushButton.setWantsKeyboardFocus (false);
-
+    // Push | Pull switch
+    addAndMakeVisible (dirL);
+    dirL.setText ("Direction", juce::dontSendNotification);
+    dirL.setJustificationType (juce::Justification::centredRight);
+    for (auto* b : { &pushSeg, &pullSeg })
+    {
+        addAndMakeVisible (*b);
+        b->setClickingTogglesState (true);
+        b->setRadioGroupId (1001);
+        b->setWantsKeyboardFocus (false);
+        b->setColour (juce::TextButton::buttonColourId,   juce::Colours::white.withAlpha (0.06f));
+        b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a9fd0));
+        b->setColour (juce::TextButton::textColourOffId,  juce::Colours::white.withAlpha (0.6f));
+        b->setColour (juce::TextButton::textColourOnId,   juce::Colours::white);
+    }
+    pushSeg.setConnectedEdges (juce::Button::ConnectedOnRight);
+    pullSeg.setConnectedEdges (juce::Button::ConnectedOnLeft);
     if (auto* push = findParam ("push"))
-        pushA = std::make_unique<juce::ButtonParameterAttachment> (*push, pushButton);
-    pushButton.setTooltip ("On: move the main scene AWAY from the sidechain. "
-                           "Off: pull it TOWARD the sidechain.");
+    {
+        pushA = std::make_unique<juce::ParameterAttachment> (*push, [this] (float v)
+        {
+            pushSeg.setToggleState (v >= 0.5f, juce::dontSendNotification);
+            pullSeg.setToggleState (v <  0.5f, juce::dontSendNotification);
+        });
+        pushA->sendInitialUpdate();
+        pushSeg.onClick = [this] { if (pushSeg.getToggleState()) pushA->setValueAsCompleteGesture (1.0f); };
+        pullSeg.onClick = [this] { if (pullSeg.getToggleState()) pushA->setValueAsCompleteGesture (0.0f); };
+    }
+    pushSeg.setTooltip ("Push: move the main scene AWAY from the sidechain.");
+    pullSeg.setTooltip ("Pull: move the main scene TOWARD the sidechain.");
 
     // Sliders (the last argument is the hover explanation)
     initSlider (threshS, threshL, "Threshold (dB)", findParam ("threshDb"), threshA,
@@ -89,6 +109,7 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     addAndMakeVisible (tempoL);
     tempoL.setFont (juce::FontOptions (12.0f));
     tempoL.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.6f));
+    tempoL.setJustificationType (juce::Justification::topRight);
 
     aRelNoteBox.addItemList (OrbitAudioProcessor::noteNames(), 1);
     {
@@ -274,9 +295,15 @@ void OrbitAudioProcessorEditor::resized()
     placeRow (left,  gRelL,   gRelS);
     placeRow (left,  holdL,   holdS);
 
-    // Push toggle directly under the left column, lined up with the sliders
+    // Push | Pull switch under the left column
     left.removeFromTop (6);
-    pushButton.setBounds (left.removeFromTop (28).withTrimmedLeft (110).reduced (4, 2));
+    {
+        auto row = left.removeFromTop (28);
+        dirL.setBounds (row.removeFromLeft (110));
+        row = row.reduced (4, 2).withWidth (juce::jmin (150, row.getWidth() - 8));
+        pushSeg.setBounds (row.removeFromLeft (row.getWidth() / 2));
+        pullSeg.setBounds (row);
+    }
 
     // Right column
     placeRow (right, aAtkL,   aAtkS);
@@ -291,17 +318,17 @@ void OrbitAudioProcessorEditor::resized()
 
     holdNoteBox.setBounds (holdS.getBounds().withWidth (juce::jmin (140, holdS.getWidth())));
 
-    // Tempo Sync toggle next to Push, the tempo readout under both
+    // Tempo Sync toggle next to Push | Pull; its tempo readout under it (only when synced)
     right.removeFromTop (6);
     syncButton.setBounds (right.removeFromTop (28).withTrimmedLeft (110).reduced (4, 2));
-    left.removeFromTop (4);
-    tempoL.setBounds (left.removeFromTop (20).withTrimmedLeft (110).withRight (right.getRight()));
+    tempoL.setBounds (right.removeFromTop (34).withTrimmedLeft (40));
 }
 
 void OrbitAudioProcessorEditor::updateMoreTiming()
 {
     const bool sync = syncButton.getToggleState();
 
+    tempoL.setVisible (sync);
     holdL.setText (sync ? "Hold (sync)" : "Hold (ms)", juce::dontSendNotification);
     holdS.setVisible (! sync);          // slider in ms, or the note menu
     holdNoteBox.setVisible (sync);
@@ -323,10 +350,9 @@ void OrbitAudioProcessorEditor::timerCallback()
         OrbitAudioProcessor::VizState v;
         audioProcessor.getVizState (v);
         juce::String t = juce::String (v.bpm, 1) + " BPM " + juce::String (v.tsNum) + "/" + juce::String (v.tsDen);
-        if (! v.tempoFromHost) t << " (no tempo from the host)";
-        if (sync)
-            t << ": Angle Rel " << juce::String (v.angRelMsInUse, 0) << " ms, Hold "
-              << juce::String (v.holdMsInUse, 0) << " ms";
+        if (! v.tempoFromHost) t << " (no host tempo)";
+        t << "\nAngle Rel " << juce::String (v.angRelMsInUse, 0) << " ms, Hold "
+          << juce::String (v.holdMsInUse, 0) << " ms";
         if (tempoL.getText() != t)
             tempoL.setText (t, juce::dontSendNotification);
     }
