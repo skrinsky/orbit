@@ -22,38 +22,31 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     dirSwitch.rightLed = juce::Colour (0xffff9f43);   // Pull: orange (the sidechain's colour)
     if (auto* push = findParam ("push"))
         pushA = std::make_unique<juce::ButtonParameterAttachment> (*push, dirSwitch);
-    dirSwitch.setTooltip ("Push: move the main scene AWAY from the sidechain. "
-                          "Pull: move it TOWARD the sidechain. Click to flip.");
+    dirSwitch.setTooltip ("Push the main scene away from the sidechain, or pull it toward it.");
 
     // Sliders (the last argument is the hover explanation)
     initSlider (threshS, threshL, "Threshold (dB)", findParam ("threshDb"), threshA,
-                "Sidechain level where steering starts. Below this, Orbit leaves the main scene alone. "
-                "The sidechain's current level is shown above the sphere.");
+                "Sidechain level where steering starts.");
     initSlider (rangeS,  rangeL,  "Range (dB)",     findParam ("rangeDb"),  rangeA,
-                "How many dB above the threshold it takes to reach full steering. "
-                "Small = switch-like, large = gradual.");
+                "dB above the threshold to reach full steering.");
     initSlider (depthS,  depthL,  "Depth",          findParam ("depth"),    depthA,
-                "How far the main scene travels at full steering. 1 = all the way to the target "
-                "(within Max Az / Max El), 0.5 = halfway, 0 = off.");
+                "How far the scene moves at full steering.");
 
     initSlider (gAtkS,   gAtkL,   "Gain Atk (ms)",  findParam ("gAtk"), gAtkA,
-                "How quickly the steering amount rises when the sidechain gets louder.");
+                "How fast steering kicks in as the sidechain gets louder.");
     initSlider (gRelS,   gRelL,   "Gain Rel (ms)",  findParam ("gRel"), gRelA,
-                "How quickly the steering amount falls back when the sidechain gets quieter.");
+                "How fast steering lets go as the sidechain gets quieter.");
     initSlider (aAtkS,   aAtkL,   "Angle Atk (ms)", findParam ("aAtk"), aAtkA,
-                "How quickly the main scene physically swings toward its new position. "
-                "Smooths the motion on top of Gain Atk.");
+                "How fast the scene swings out.");
     initSlider (aRelS,   aRelL,   "Angle Rel (ms)", findParam ("aRel"), aRelA,
-                "How quickly the main scene swings back to where it was.");
+                "How fast the scene swings back.");
 
     initSlider (maxAzS,  maxAzL,  "Max Az (deg)",   findParam ("maxAz"), maxAzA,
-                "Limit on the turning (left/right) part of a move.");
+                "Limit on turning (left/right).");
     initSlider (maxElS,  maxElL,  "Max El (deg)",   findParam ("maxEl"), maxElA,
-                "Limit on the tilting (up/down) part of a move.");
+                "Limit on tilting (up/down).");
     initSlider (ptsS,    ptsL,    "Virtual Points", findParam ("pts"), ptsA,
-                "How many directions Orbit listens in to find where each scene's sound is coming from. "
-                "64 is plenty for 1st to 4th order; at 5th order and up, use about 2 x (order + 1)^2 "
-                "(72 at 5th, 128 at 7th). More costs CPU.");
+                "Directions Orbit listens in. More = more precise, more CPU.");
 
     // Detect mode
     styleLabel (detectL, "Detect");
@@ -63,20 +56,14 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     if (auto* det = findParam ("detect"))
         detectA = std::make_unique<juce::ComboBoxParameterAttachment> (*det, detectBox);
     {
-        const juce::String tip = "How Orbit finds where each scene's sound is coming from. "
-            "Average: the overall balance of the scene. Smooth, but with two sources it points between them. "
-            "Loudest: follows the strongest source and only switches when another is clearly louder (about 2 dB). "
-            "Higher-order input (2nd order and up) makes both more precise.";
+        const juce::String tip = "Average: the overall direction of the sound. Loudest: follows the strongest source.";
         detectBox.setTooltip (tip);
         detectL.setTooltip (tip);
     }
 
     // ---- Hold and Tempo Sync ----
     initSlider (holdS, holdL, "Hold (ms)", findParam ("hold"), holdA,
-                "After the sidechain peaks, keep the scene fully turned this long (for example while the "
-                "sidechain decays), then let it come back. Hold acts before both Gain and Angle smoothing, so "
-                "it holds the rotation itself; when it ends, Gain Rel and Angle Rel set how it comes back. "
-                "0 = no hold: the steering follows the sidechain's level down.");
+                "How long the scene stays fully out after each hit before swinging back.");
     holdS.setTextValueSuffix (" ms");
 
     addAndMakeVisible (syncButton);
@@ -84,9 +71,7 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     if (auto* sp = findParam ("sync"))
         syncA = std::make_unique<juce::ButtonParameterAttachment> (*sp, syncButton);
     syncButton.onClick = [this] { updateMoreTiming(); };
-    syncButton.setTooltip ("Set Angle Rel and Hold as note values of the project tempo instead of ms. "
-                           "Angle Rel = the time to swing (almost all the way) back: at 1/4 the scene is back "
-                           "one beat after the sidechain lets go. Bars follow the time signature.");
+    syncButton.setTooltip ("Set Angle Rel and Hold in note values of the project tempo.");
 
     addAndMakeVisible (tempoL);
     tempoL.setFont (juce::FontOptions (12.0f));
@@ -103,8 +88,8 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     addChildComponent (holdNoteBox);
     if (auto* an = findParam ("aRelNote")) aRelNoteA = std::make_unique<juce::ComboBoxParameterAttachment> (*an, aRelNoteBox);
     if (auto* hn = findParam ("holdNote")) holdNoteA = std::make_unique<juce::ComboBoxParameterAttachment> (*hn, holdNoteBox);
-    aRelNoteBox.setTooltip ("Tempo Sync is on: how long the scene takes to swing back, as a note value.");
-    holdNoteBox.setTooltip ("Tempo Sync is on: how long the steering stays fully out after the sidechain peaks.");
+    aRelNoteBox.setTooltip ("How long the scene takes to swing back, in note values.");
+    holdNoteBox.setTooltip ("How long the scene stays out after each hit, in note values.");
     startTimerHz (10);
 
     // Nice-to-have suffixes
