@@ -1,6 +1,6 @@
 #!/bin/sh
 # Packages the current Release build + README + LICENSE into the release zip.
-# Build first:  xcodebuild -project OrbitHOA/Builds/MacOSX/OrbitHOA.xcodeproj -scheme "OrbitHOA - All" -configuration Release build
+# Build first:  xcodebuild -project Orbit/Builds/MacOSX/Orbit.xcodeproj -scheme "Orbit - All" -configuration Release build
 set -e
 here="$(cd "$(dirname "$0")" && pwd)"
 rel="$here/../Builds/MacOSX/build/Release"

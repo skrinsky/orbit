@@ -1,5 +1,9 @@
 # Plan: Higher-Order Ambisonics (HOA) in Orbit
 
+> **Folders renamed (2026-12-28):** `OrbitHOA/` is now `Orbit/` (the plugin shown as "Orbit"). The original
+> FOA-only plugin that this plan calls `Orbit/` is now `OrbitFOA/` ("Orbit FOA"); it's kept locally and
+> isn't part of this repo. Paths below are as they were when written.
+
 Goal: Orbit accepts AmbiX (ACN / SN3D) input from 1st up to 7th order for both the main scene and the sidechain. It rotates the main scene correctly at its full order and can use the extra orders to find directions more precisely.
 
 Status (2026-12-27): Phases 0–3 done in `OrbitHOA/`, except the by-ear check (3.3). The Reaper check (1.5) passed: Reaper 7.30 gives Orbit HOA 64 + 64 channels at 7th order, and it sounds right. Tests: `OrbitHOA/Tests/hoa_rotation_test.cpp` (maths) and `OrbitHOA/Tests/PluginHarness` (loads the built plugins: layouts, rotation vs the IEM StereoEncoder at orders 2–7, FOA bit-exact vs the old Orbit). Phase 4 done (see its "Result" note). Phase 5 (CPU) is next.
@@ -123,7 +127,7 @@ Target in the Release build: under 5% of a core at 3rd order and under 15% at 7t
 ## Extra: Hold and Tempo Sync (2026-12-27, done)
 
 - **Learn / Auto timing was tried and removed**: it set the angle release far too short. Notes
-  and what to do differently: `OrbitHOA/notes/auto-envelope-shelved.md` (code at commit `5e31ea9`).
+  and what to do differently: `Orbit/notes/auto-envelope-shelved.md` (code at commit `d58c27c`).
 - **Hold (ms)**, 0–2000, default 0 = no change: after the sidechain peaks the steering stays fully
   out this long (e.g. while the sidechain decays), then releases. A clear new rise restarts it.
 - **Tempo Sync** (off by default): Angle Rel and Hold as note values of the host tempo

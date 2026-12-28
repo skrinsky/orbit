@@ -41,6 +41,7 @@ OrbitAudioProcessor::OrbitAudioProcessor()
     // Timing: whole milliseconds
     addParameter (gainAtkMs = makeFloat ("gAtk", "Gain Atk (ms)",        1.0f,  200.0f, 1.0f,   10.0f, 0, " ms"));
     addParameter (gainRelMs = makeFloat ("gRel", "Gain Rel (ms)",        1.0f,  500.0f, 1.0f,   80.0f, 0, " ms"));
+    addParameter (holdMs    = makeFloat ("hold", "Hold (ms)",            0.0f, 2000.0f, 1.0f,    0.0f, 0, " ms"));
     addParameter (angAtkMs  = makeFloat ("aAtk", "Angle Atk (ms)",       1.0f,  500.0f, 1.0f,   40.0f, 0, " ms"));
     addParameter (angRelMs  = makeFloat ("aRel", "Angle Rel (ms)",       5.0f, 1500.0f, 1.0f,  350.0f, 0, " ms"));
 
@@ -53,6 +54,20 @@ OrbitAudioProcessor::OrbitAudioProcessor()
 
     addParameter (numPoints = new juce::AudioParameterInt(
         ParameterID{"pts", 1}, "Virtual Points", 8, kMaxPoints, 64));  // 64 virtual speakers
+
+    addParameter (detectMode = new juce::AudioParameterChoice(
+        ParameterID{"detect", 1}, "Detect", juce::StringArray { "Average", "Loudest" }, 0));
+
+    // Tempo Sync: Angle Rel and Hold as note values of the host tempo
+    addParameter (tempoSync = new juce::AudioParameterBool (ParameterID{"sync", 1}, "Tempo Sync", false));
+    addParameter (aRelNote  = new juce::AudioParameterChoice (ParameterID{"aRelNote", 1}, "Angle Rel (sync)",
+                                                              noteNames(), 2));          // 1/4
+    {
+        auto holdNames = noteNames();
+        holdNames.insert (0, "Off");
+        addParameter (holdNote = new juce::AudioParameterChoice (ParameterID{"holdNote", 1}, "Hold (sync)",
+                                                                 holdNames, 0));         // Off
+    }
         
 
 
@@ -95,19 +110,38 @@ void OrbitAudioProcessor::prepareToPlay (double sampleRate, int /*samplesPerBloc
 
 void OrbitAudioProcessor::releaseResources() {}
 
+// Ambisonic order for a channel count: (N+1)^2 channels, N = 1..kMaxOrder; else 0.
+static int orderFromNumChannels (int numChannels)
+{
+    for (int n = 1; n <= orbit::kMaxOrder; ++n)
+        if (orbit::numChannelsForOrder (n) == numChannels)
+            return n;
+    return 0;
+}
+
+// Order of a bus layout. Ambisonic sets of order 1..7 count, and so do discrete
+// sets of 4, 9, ... 64 channels (some hosts offer those instead), read as AmbiX.
+static int orderFromChannelSet (const juce::AudioChannelSet& set)
+{
+    const int amb = set.getAmbisonicOrder();
+    if (amb >= 1 && amb <= orbit::kMaxOrder)
+        return amb;
+    if (set.isDiscreteLayout())
+        return orderFromNumChannels (set.size());
+    return 0;
+}
+
 #ifndef JucePlugin_PreferredChannelConfigurations
 bool OrbitAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
-    const auto foa = juce::AudioChannelSet::ambisonic (1);
-
     const auto mainIn  = layouts.getMainInputChannelSet();
     const auto mainOut = layouts.getMainOutputChannelSet();
     const auto scIn    = layouts.getChannelSet (true, 1); // input bus 1 == sidechain
 
-    if (mainIn != foa || mainOut != foa || scIn != foa)
-        return false;
-
-    return true;
+    // Main in and out: the same order, 1..7. Sidechain: any order 1..7, independently.
+    return mainIn == mainOut
+        && orderFromChannelSet (mainIn) > 0
+        && orderFromChannelSet (scIn)   > 0;
 }
 #endif
 
@@ -124,6 +158,34 @@ void OrbitAudioProcessor::getVizState (VizState& out) const
     out.threshDb    = viz_threshDb.load();
     out.rangeDb     = viz_rangeDb.load();
     out.push    = viz_push.load();
+    out.mainOrder = viz_mainOrder.load();
+    out.sideOrder = viz_sideOrder.load();
+    out.angRelMsInUse = viz_aRelInUse.load();
+    out.holdMsInUse   = viz_holdInUse.load();
+    out.bpm   = viz_bpm.load();
+    out.tsNum = viz_tsNum.load();
+    out.tsDen = viz_tsDen.load();
+    out.tempoFromHost = viz_tempoFromHost.load();
+}
+
+juce::StringArray OrbitAudioProcessor::noteNames()
+{
+    return { "1/16", "1/8", "1/4", "1/2", "1 bar", "2 bars", "4 bars" };
+}
+
+double OrbitAudioProcessor::noteBeats (int index, int tsNum, int tsDen)
+{
+    const double bar = tsNum * (4.0 / juce::jmax (1, tsDen));   // in quarter notes
+    switch (index)
+    {
+        case 0:  return 0.25;
+        case 1:  return 0.5;
+        case 2:  return 1.0;
+        case 3:  return 2.0;
+        case 4:  return bar;
+        case 5:  return 2.0 * bar;
+        default: return 4.0 * bar;
+    }
 }
 // ===== PluginProcessor.cpp =====
 namespace
@@ -153,12 +215,19 @@ namespace
         t.setProperty ("depth",  getF ("depth",  1.0f),  nullptr);
         t.setProperty ("gAtk",   getF ("gAtk",   10.0f), nullptr);
         t.setProperty ("gRel",   getF ("gRel",   80.0f), nullptr);
+        t.setProperty ("hold",   getF ("hold",    0.0f), nullptr);
+        t.setProperty ("sync",   getB ("sync",   false), nullptr);
+        for (auto* id : { "aRelNote", "holdNote" })
+            if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p.findParam (id)))
+                t.setProperty (id, c->getIndex(), nullptr);
         t.setProperty ("aAtk",   getF ("aAtk",   40.0f), nullptr);
         t.setProperty ("aRel",   getF ("aRel",  350.0f), nullptr);
         t.setProperty ("maxAz",  getF ("maxAz", 180.0f), nullptr);
         t.setProperty ("maxEl",  getF ("maxEl",  90.0f), nullptr);
         t.setProperty ("push",   getB ("push",   true),  nullptr);
         t.setProperty ("pts",    getI ("pts",    64),    nullptr);
+        if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p.findParam ("detect")))
+            t.setProperty ("detect", c->getIndex(), nullptr);
 
         return t.createXml();
     }
@@ -185,11 +254,19 @@ namespace
         };
 
         setF("threshDb"); setF("rangeDb"); setF("depth");
-        setF("gAtk");   setF("gRel");  setF("aAtk"); setF("aRel");
+        setF("gAtk");   setF("gRel");  setF("aAtk"); setF("aRel"); setF("hold"); setB("sync");
+        for (auto* id : { "aRelNote", "holdNote" })
+            if (t.hasProperty (id))
+                if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p.findParam (id)))
+                    c->setValueNotifyingHost (c->convertTo0to1 ((float) (int) t[id]));
         setF("maxAz");  setF("maxEl"); setB("push");
 
         // If "pts" changes, processBlock will notice and call updateVirtualLayout().
         setI("pts");
+
+        if (t.hasProperty ("detect"))
+            if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p.findParam ("detect")))
+                c->setValueNotifyingHost (c->convertTo0to1 ((float) (int) t["detect"]));
     }
 }
 
@@ -214,16 +291,26 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     juce::ScopedNoDenormals noDenormals;
     midi.clear();
 
-    auto mainIn  = getBusBuffer (buffer, true,  0); // main input (FOA)
-    auto sideIn  = getBusBuffer (buffer, true,  1); // sidechain input (FOA)
-    auto mainOut = getBusBuffer (buffer, false, 0); // main output (FOA)
+    auto mainIn  = getBusBuffer (buffer, true,  0); // main input (AmbiX, order 1..7)
+    auto sideIn  = getBusBuffer (buffer, true,  1); // sidechain input (AmbiX, order 1..7)
+    auto mainOut = getBusBuffer (buffer, false, 0); // main output (same order as main input)
 
     const int numSamples = buffer.getNumSamples();
-    if (mainIn.getNumChannels() != 4 || mainOut.getNumChannels() != 4 || sideIn.getNumChannels() != 4)
+    const int mainOrder  = orderFromNumChannels (mainIn.getNumChannels());
+    const int sideOrder  = orderFromNumChannels (sideIn.getNumChannels());
+    const int numMainCh  = mainIn.getNumChannels();
+    viz_mainOrder.store (mainOrder);
+    viz_sideOrder.store (sideOrder);
+
+    if (mainOrder == 0 || sideOrder == 0 || mainOut.getNumChannels() != numMainCh)
     {
         mainOut.makeCopyOf (mainIn, true);
         return;
     }
+
+    // HOA rotation: rotPrev must describe rotPrevSteer at this order
+    if (mainOrder > 1 && rotPrev.order != mainOrder)
+        rotPrev.set (orbit::Mat3::fromRotationVector (rotPrevSteer), mainOrder);
 
     //mainOut.clear();
 
@@ -231,7 +318,29 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const float gAtk = juce::jmax (1e-6f, gainAtkMs->get() / 1000.0f);
     const float gRel = juce::jmax (1e-6f, gainRelMs->get() / 1000.0f);
     const float aAtk = juce::jmax (1e-6f, angAtkMs ->get() / 1000.0f);
-    const float aRel = juce::jmax (1e-6f, angRelMs ->get() / 1000.0f);
+    // Tempo Sync: the host's tempo and time signature (120 BPM 4/4 if it has none)
+    double bpm = 120.0; int tsNum = 4, tsDen = 4; bool fromHost = false;
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+        {
+            if (auto b = pos->getBpm(); b && *b > 1.0) { bpm = *b; fromHost = true; }
+            if (auto ts = pos->getTimeSignature())    { tsNum = ts->numerator; tsDen = ts->denominator; }
+        }
+    viz_bpm.store (bpm); viz_tsNum.store (tsNum); viz_tsDen.store (tsDen); viz_tempoFromHost.store (fromHost);
+
+    const bool  sync      = tempoSync->get();
+    const double beatMs   = 60000.0 / bpm;
+    // a synced Angle Rel = the time to swing (~95%, 3 time constants) back
+    const float aRelMsUse = sync ? (float) (noteBeats (aRelNote->getIndex(), tsNum, tsDen) * beatMs / 3.0)
+                                 : angRelMs->get();
+    const float holdMsUse = sync ? (holdNote->getIndex() == 0 ? 0.0f
+                                    : (float) (noteBeats (holdNote->getIndex() - 1, tsNum, tsDen) * beatMs))
+                                 : holdMs->get();
+    viz_aRelInUse.store (aRelMsUse);
+    viz_holdInUse.store (holdMsUse);
+    const int holdSamples = (int) std::lround (holdMsUse * 0.001 * sr);
+
+    const float aRel = juce::jmax (1e-6f, aRelMsUse / 1000.0f);
 
     const float gAtkA = emaCoeff (gAtk, sr), gRelA = emaCoeff (gRel, sr);
     const float aAtkA = emaCoeff (aAtk, sr), aRelA = emaCoeff (aRel, sr);
@@ -243,15 +352,32 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const float thDb     = threshDb->get();
     const float rgDb     = juce::jmax (0.1f, rangeDb->get());
     const bool  push     = pushMode->get();
-    const int   numPts   = numActivePoints;
+    const auto  mode     = detectMode->getIndex() == 1 ? orbit::SceneDetector::Mode::loudest
+                                                       : orbit::SceneDetector::Mode::average;
 
-    constexpr float sqrtHalf = 0.70710678f;
-    
+    if (detMain.getOrder() != mainOrder || detSide.getOrder() != sideOrder)
+        configureDetectors (mainOrder, sideOrder);   // allocation-free
+    detMain.setMode (mode);
+    detSide.setMode (mode);
+
+    const int numSideCh = sideIn.getNumChannels();
+    const float* const* sidePtrs = sideIn.getArrayOfReadPointers();
+    const float* const* mainPtrs = mainIn.getArrayOfReadPointers();
+    float sideX[orbit::kMaxChannels], mainX[orbit::kMaxChannels];
+
     float blockScale = 0, blockSideMag = 0, blockMainMag = 0, blockSideDb = -100;
     Vec3  blockSide, blockMainIn, blockMainOut, blockTarget;
 
+    // Sub-blocks of kRotationBlock samples: the per-sample pass below does the
+    // analysis and steering (and, for a 1st-order main scene, the rotation itself);
+    // for a 2nd+ order main scene the rotation follows once the sub-block's steering
+    // is known, so no lookahead or latency is needed.
+    for (int s0 = 0; s0 < numSamples; s0 += orbit::kRotationBlock)
+    {
+    const int s1 = juce::jmin (numSamples, s0 + orbit::kRotationBlock);
+
     // --- Per-sample ---
-        for (int n = 0; n < numSamples; ++n)
+        for (int n = s0; n < s1; ++n)
     {
         // ---- Read AmbiX from the host (order: W, Y, Z, X) ----
         const float Mw = mainIn.getReadPointer(0)[n]; // W
@@ -259,10 +385,7 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         const float Mz = mainIn.getReadPointer(2)[n]; // Z = Up/Down
         const float Mx = mainIn.getReadPointer(3)[n]; // X = Front/Back
 
-        const float Sw = sideIn.getReadPointer(0)[n];
-        const float Sy = sideIn.getReadPointer(1)[n];
-        const float Sz = sideIn.getReadPointer(2)[n];
-        const float Sx = sideIn.getReadPointer(3)[n];
+        const float Sw = sideIn.getReadPointer(0)[n];   // sidechain level uses its W
 
         // ---- Map AmbiX -> internal axes used by our math ----
         // internal: X = left/right, Y = front/back, Z = up/down
@@ -270,39 +393,19 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         const float Ym = Mx;  // AmbiX X -> internal Y
         const float Zm = Mz;
 
-        const float Xs = Sy;  // AmbiX Y -> internal X
-        const float Ys = Sx;  // AmbiX X -> internal Y
-        const float Zs = Sz;
 
-        // ---- Decode to virtual points & EMA RMS (unchanged) ----
-        float sumRmsSide = 1e-12f, sumRmsMain = 1e-12f;
-        for (int i = 0; i < numPts; ++i)
-        {
-            const auto& v = points[(size_t) i];
-            const float si = (Sw * sqrtHalf) + (Xs * v.x) + (Ys * v.y) + (Zs * v.z);
-            const float mi = (Mw * sqrtHalf) + (Xm * v.x) + (Ym * v.y) + (Zm * v.z);
+        // ---- Detection: decode each scene to the virtual points, per-point RMS ----
+        // (Average: the FOA Orbit's 1st-order beams, at any order; Loudest at 2nd+
+        // order: max-rE beams at the scene's full order; see OrbitDetect.h)
+        for (int c = 0; c < numSideCh; ++c) sideX[c] = sidePtrs[c][n];
+        for (int c = 0; c < numMainCh; ++c) mainX[c] = mainPtrs[c][n];
+        detSide.push (sideX);
+        detMain.push (mainX);
 
-            rmsSide[(size_t) i] = rmsSide[(size_t) i] + rmsCoeff * (si*si - rmsSide[(size_t) i]);
-            rmsMain[(size_t) i] = rmsMain[(size_t) i] + rmsCoeff * (mi*mi - rmsMain[(size_t) i]);
-
-            const float rSide = std::sqrt (juce::jmax (rmsSide[(size_t) i], 0.0f));
-            const float rMain = std::sqrt (juce::jmax (rmsMain[(size_t) i], 0.0f));
-            tmpRmsSide[(size_t) i] = rSide;  tmpRmsMain[(size_t) i] = rMain;
-            sumRmsSide += rSide;    sumRmsMain += rMain;
-        }
-
-        // ---- Energy vectors ----
-        Vec3 Vside{0,0,0}, Vmain{0,0,0};
-        for (int i = 0; i < numPts; ++i)
-        {
-            Vside = Vside + points[(size_t) i].scaled (tmpRmsSide[(size_t) i] / sumRmsSide);
-            Vmain = Vmain + points[(size_t) i].scaled (tmpRmsMain[(size_t) i] / sumRmsMain);
-        }
-        auto norm = [] (const Vec3& v){ const float m = v.norm(); return (m > 1e-12f) ? v.scaled(1.0f/m) : Vec3{0,0,0}; };
-        const Vec3 Vshat = norm (Vside);
-        const Vec3 Vmhat = norm (Vmain);
-        const float sideMag = Vside.norm();
-        const float mainMag = Vmain.norm();
+        const Vec3 Vshat = detSide.direction();
+        const Vec3 Vmhat = detMain.direction();
+        const float sideMag = detSide.energyVector().norm();
+        const float mainMag = detMain.energyVector().norm();
         
         // ---- Envelope -> steering amount ----
         // Sidechain level: omni (W) RMS over ~20 ms, in dB. Its own level only,
@@ -313,9 +416,26 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         // Steering amount: 0 below the threshold, rising linearly to 1 at threshold + range
         const float amount = juce::jlimit (0.0f, 1.0f, (sideDb - thDb) / rgDb);
 
+        // Hold: after the sidechain peaks, keep the steering at that peak for Hold ms
+        // (e.g. while the sidechain decays), then let it release. A clear new rise (a
+        // new hit) restarts it. Hold 0 = exactly no hold.
+        if (amount >= heldAmount || amount > holdMinSince + 0.25f)
+        {
+            heldAmount   = juce::jmax (heldAmount, amount);
+            holdMinSince = amount;
+            holdCounter  = holdSamples;
+        }
+        else if (holdCounter > 0)
+        {
+            --holdCounter;
+            holdMinSince = juce::jmin (holdMinSince, amount);
+        }
+        if (holdCounter <= 0)
+            heldAmount = amount;
+
         // Attack/Release smoothing
-        if (amount > gainEnv) gainEnv += gAtkA * (amount - gainEnv);
-        else                  gainEnv += gRelA * (amount - gainEnv);
+        if (heldAmount > gainEnv) gainEnv += gAtkA * (heldAmount - gainEnv);
+        else                      gainEnv += gRelA * (heldAmount - gainEnv);
 
         // Final scale (0..1)
         const float scale01 = juce::jlimit (0.0f, 1.0f, depthVal * gainEnv);
@@ -348,8 +468,21 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         // ---- Smooth: angle attack while the steering grows, release while it shrinks ----
         const float aCoeff = (steer.norm() > steerSmoothed.norm()) ? aAtkA : aRelA;
         steerSmoothed = steerSmoothed + (steer - steerSmoothed).scaled (aCoeff);
+        steerTraj[(size_t) (n - s0)] = steerSmoothed;
 
-        // ---- Rotate ----
+        if (mainOrder > 1)
+        {
+            if (n == numSamples - 1)
+            {
+                blockSide    = Vshat;
+                blockMainIn  = Vmhat;
+                blockMainOut = orbit::Mat3::fromRotationVector (steerSmoothed).apply (Vmhat);
+                blockTarget  = target;
+            }
+            continue;   // rotated below, per sub-block
+        }
+
+        // ---- Rotate (1st order: exactly as the FOA Orbit) ----
         const auto R = orbit::Mat3::fromRotationVector (steerSmoothed);
         auto rotate = [&R] (float X, float Y, float Z) { return R.apply (X, Y, Z); };
 
@@ -368,6 +501,46 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             blockMainOut = rotate (Vmhat.x, Vmhat.y, Vmhat.z); // rotating the field rotates its energy vector
             blockTarget  = target;
         }
+    }
+
+    // ---- HOA rotation for this sub-block ----
+    if (mainOrder > 1)
+    {
+        const int len  = s1 - s0;
+        const int segs = juce::jmin (len, orbit::numRotationSegments (rotPrevSteer, steerTraj[(size_t) (len - 1)], mainOrder));
+        float in[orbit::kMaxChannels], out[orbit::kMaxChannels];
+        const float* const* inPtrs  = mainIn.getArrayOfReadPointers();
+        float* const*       outPtrs = mainOut.getArrayOfWritePointers();
+
+        int n0 = 0;
+        for (int sg = 0; sg < segs; ++sg)
+        {
+            const int n1 = (len * (sg + 1)) / segs;
+            const Vec3 segEnd = steerTraj[(size_t) (n1 - 1)];
+            rotNext.set (orbit::Mat3::fromRotationVector (segEnd), mainOrder);
+
+            const float invLen = 1.0f / (float) (n1 - n0);
+            for (int k = n0; k < n1; ++k)
+            {
+                const int n = s0 + k;
+                rotBlend.setBlend (rotPrev, rotNext, (float) (k - n0 + 1) * invLen);
+                for (int c = 0; c < numMainCh; ++c) in[c] = inPtrs[c][n];   // read all before writing (in-place buffers)
+                rotBlend.apply (in, out);
+                for (int c = 0; c < numMainCh; ++c) outPtrs[c][n] = out[c];
+            }
+
+            std::swap (rotPrev, rotNext);
+            rotPrevSteer = segEnd;
+            n0 = n1;
+        }
+    }
+    } // sub-blocks
+
+    if (mainOrder == 1)
+    {
+        // Keep the HOA state current, so a later switch to HOA starts from here
+        rotPrevSteer = steerSmoothed;
+        rotPrev.order = 0;   // forces a rebuild at the new order
     }
 
     viz_side.store    (blockSide);
@@ -435,60 +608,36 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 void OrbitAudioProcessor::resetInternalState()
 {
     gainEnv     = 0.0f;
+    heldAmount  = 0.0f;
+    holdMinSince = 0.0f;
+    holdCounter = 0;
     sideMsW     = 0.0f;
     steerSmoothed = {};
+    rotPrevSteer  = {};
+    rotPrev.set (orbit::Mat3 {}, 0);   // re-made at the right order on the next block
 
-    rmsSide.fill (0.0f);
-    rmsMain.fill (0.0f);
-    tmpRmsSide.fill (0.0f);
-    tmpRmsMain.fill (0.0f);
+    detMain.setRmsCoeff (rmsCoeff);
+    detSide.setRmsCoeff (rmsCoeff);
+    detMain.reset();
+    detSide.reset();
 }
 
 // Real-time safe: no allocation, called from processBlock when "pts" changes.
 void OrbitAudioProcessor::updateVirtualLayout()
 {
     const int requested = numPoints->get();
-    const int N = juce::jlimit (8, kMaxPoints, requested);
-
-    if (N <= 8)
-    {
-        const float el = juce::degreesToRadians (35.0f);
-        const float azVals[4] = {
-            juce::degreesToRadians (-135.0f),
-            juce::degreesToRadians ( -45.0f),
-            juce::degreesToRadians (  45.0f),
-            juce::degreesToRadians ( 135.0f)
-        };
-
-        size_t k = 0;
-        for (int s = 0; s < 2; ++s)
-        {
-            const float e  = (s == 0 ?  el : -el);
-            const float ce = std::cos (e);
-            const float se = std::sin (e);
-            for (float az : azVals)
-                points[k++] = { ce * std::sin (az), ce * std::cos (az), se };
-        }
-    }
-    else
-    {
-        const float golden = (1.0f + std::sqrt (5.0f)) * 0.5f;
-        for (int i = 0; i < N; ++i)
-        {
-            const float t   = (i + 0.5f) / (float) N;
-            const float z   = 1.0f - 2.0f * t;
-            const float r   = std::sqrt (juce::jmax (0.0f, 1.0f - z*z));
-            const float phi = 2.0f * juce::MathConstants<float>::pi * (float) i / golden;
-            points[(size_t) i] = { r * std::sin (phi), r * std::cos (phi), z };
-        }
-    }
-
-    numActivePoints = N;
+    numActivePoints = orbit::makeVirtualPoints (requested, points.data());
     lastNumPoints   = requested;
 
     // the old per-point energies refer to the old layout
-    rmsSide.fill (0.0f);
-    rmsMain.fill (0.0f);
-    tmpRmsSide.fill (0.0f);
-    tmpRmsMain.fill (0.0f);
+    configureDetectors (detMain.getOrder(), detSide.getOrder());
+}
+
+// Real-time safe: rebuilds both scenes' beams in place (when "pts" or an order changes).
+void OrbitAudioProcessor::configureDetectors (int mainOrder, int sideOrder)
+{
+    detMain.configure (points.data(), numActivePoints, mainOrder);
+    detSide.configure (points.data(), numActivePoints, sideOrder);
+    detMain.setRmsCoeff (rmsCoeff);
+    detSide.setRmsCoeff (rmsCoeff);
 }

@@ -102,18 +102,18 @@ the modules in `~/JUCE/modules`).
 
 ```sh
 # generate the Xcode project
-~/JUCE/Projucer.app/Contents/MacOS/Projucer --resave OrbitHOA/OrbitHOA.jucer
+~/JUCE/Projucer.app/Contents/MacOS/Projucer --resave Orbit/Orbit.jucer
 
 # build (also installs into ~/Library/Audio/Plug-Ins)
-xcodebuild -project OrbitHOA/Builds/MacOSX/OrbitHOA.xcodeproj -scheme "OrbitHOA - All" -configuration Release build
+xcodebuild -project Orbit/Builds/MacOSX/Orbit.xcodeproj -scheme "Orbit - All" -configuration Release build
 
 # package a release zip
-OrbitHOA/dist/make_tester_zip.sh
+Orbit/dist/make_tester_zip.sh
 ```
 
 Repository layout:
-- `OrbitHOA/`: **Orbit**, the current plugin (1st to 7th order). Tests are in `OrbitHOA/Tests/`.
-- `Orbit/`: **Orbit FOA**, the original 1st-order-only version, kept for older sessions.
+- `Orbit/Source/`: the plugin. `Orbit/Tests/`: unit tests and a test host that loads the built plugins.
+- `Orbit/dist/`: the release readme and the zip script.
 - `HOA_PLAN.md`: design notes for the higher-order version.
 
 ## Licence

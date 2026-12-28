@@ -11,8 +11,10 @@
 
 #include "PluginProcessor.h"
 #include "SphereVisualizer.h"
+#include "PedalSwitch.h"
 
-class OrbitAudioProcessorEditor : public juce::AudioProcessorEditor
+class OrbitAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                  private juce::Timer
 {
 public:
     explicit OrbitAudioProcessorEditor (OrbitAudioProcessor& p);
@@ -20,6 +22,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void timerCallback() override;   // Tempo Sync: swap sliders for note menus, tempo readout
     
     
 private:
@@ -36,7 +39,9 @@ private:
     SphereVisualizer sphere { audioProcessor };   // declared after audioProcessor
 
     // Controls
-    juce::ToggleButton pushButton {"Push (away)"};
+    // Push | Pull switch, drawn like a pedal's toggle (one bool parameter: on = push)
+    PedalSwitch      dirSwitch { "PUSH", "PULL" };
+    juce::Label      dirL;
 
     juce::Slider threshS, rangeS, depthS;
     juce::Slider gAtkS, gRelS, aAtkS, aRelS;
@@ -46,6 +51,20 @@ private:
     juce::Label  threshL, rangeL, depthL;
     juce::Label  gAtkL, gRelL, aAtkL, aRelL;
     juce::Label  maxAzL, maxElL, ptsL;
+
+    juce::ComboBox detectBox;   // Average / Loudest
+    juce::Label    detectL;
+    std::unique_ptr<juce::ComboBoxParameterAttachment> detectA;
+
+    // Hold and Tempo Sync
+    juce::Slider       holdS;
+    juce::Label        holdL, tempoL;
+    juce::ToggleButton syncButton { "Tempo Sync" };
+    juce::ComboBox     aRelNoteBox, holdNoteBox;   // shown instead of the sliders when synced
+    std::unique_ptr<juce::SliderParameterAttachment>   holdA;
+    std::unique_ptr<juce::ButtonParameterAttachment>   syncA;
+    std::unique_ptr<juce::ComboBoxParameterAttachment> aRelNoteA, holdNoteA;
+    void updateMoreTiming();          // slider vs note menu for Angle Rel and Hold
 
     // Attachments
     std::unique_ptr<juce::ButtonParameterAttachment> pushA;

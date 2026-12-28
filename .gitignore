@@ -10,4 +10,7 @@ xcuserdata/
 *.xcuserstate
 
 # Tester zips
-OrbitHOA/dist/out/
+Orbit/dist/out/
+
+# The original FOA-only plugin (Orbit FOA): kept locally, not part of this repo
+OrbitFOA/

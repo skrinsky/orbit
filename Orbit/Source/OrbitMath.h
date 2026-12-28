@@ -169,4 +169,165 @@ namespace orbit
         }
         Vec3 apply (const Vec3& v) const { return apply (v.x, v.y, v.z); }
     };
+
+    //==============================================================================
+    // Higher-order ambisonics: AmbiX (ACN channel order, SN3D, no Condon-Shortley phase)
+
+    constexpr int kMaxOrder    = 7;
+    constexpr int kMaxChannels = (kMaxOrder + 1) * (kMaxOrder + 1);   // 64
+
+    constexpr int numChannelsForOrder (int order) { return (order + 1) * (order + 1); }
+
+    /** Where order l's (2l+1)x(2l+1) block starts in a packed array of all blocks. */
+    constexpr int shBlockOffset (int l)
+    {
+        int off = 0;
+        for (int k = 0; k < l; ++k) off += (2 * k + 1) * (2 * k + 1);
+        return off;
+    }
+    constexpr int kShRotSize = shBlockOffset (kMaxOrder + 1);           // 680
+
+    /** Rotation of an ambisonic scene up to kMaxOrder. Channels of order l only mix
+        among themselves, through a (2l+1)x(2l+1) block built from the order-1 block
+        with the Ivanic & Ruedenberg recursion (1996, with the 1998 correction).
+        SN3D and N3D only differ by a factor per order, so the blocks are the same
+        for both.
+
+        Fixed-size storage: set() and apply() never allocate (real-time safe).
+
+        set() takes the 3x3 rotation in Orbit's internal axes (x = left, y = front,
+        z = up). The order-1 AmbiX channels are ACN 1, 2, 3 = Y (left), Z (up),
+        X (front), i.e. internal x, z, y. That mapping is done here and nowhere else. */
+    struct SHRotation
+    {
+        float m[kShRotSize] {};   // packed blocks, order 0 .. order, row-major
+        int   order = 0;
+
+        float&       at (int l, int row, int col)       { return m[shBlockOffset (l) + (row + l) * (2 * l + 1) + (col + l)]; }
+        const float& at (int l, int row, int col) const { return m[shBlockOffset (l) + (row + l) * (2 * l + 1) + (col + l)]; }
+
+        void set (const Mat3& Rint, int newOrder)
+        {
+            order = newOrder < 0 ? 0 : (newOrder > kMaxOrder ? kMaxOrder : newOrder);
+
+            // Computed in double: the recursion stacks up 7 levels of products.
+            double cur[2 * kMaxOrder + 1][2 * kMaxOrder + 1];
+            double prev[2 * kMaxOrder + 1][2 * kMaxOrder + 1];
+            double r1[3][3];   // order-1 block, indices m+1 for m = -1, 0, 1 (ACN Y, Z, X)
+
+            static constexpr int perm[3] = { 0, 2, 1 };   // ACN 1,2,3 -> internal x, z, y
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j)
+                    r1[i][j] = (double) Rint.m[perm[i]][perm[j]];
+
+            at (0, 0, 0) = 1.0f;
+            if (order < 1) return;
+
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j)
+                {
+                    prev[i][j] = r1[i][j];
+                    at (1, i - 1, j - 1) = (float) r1[i][j];
+                }
+
+            for (int l = 2; l <= order; ++l)
+            {
+                const int lp = l - 1;   // previous order; prev[a + lp][b + lp]
+
+                auto R1 = [&] (int i, int j) { return r1[i + 1][j + 1]; };
+                auto Mp = [&] (int a, int b) { return prev[a + lp][b + lp]; };
+
+                auto P = [&] (int i, int a, int b) -> double
+                {
+                    if (b ==  l) return R1 (i, 1) * Mp (a,  lp) - R1 (i, -1) * Mp (a, -lp);
+                    if (b == -l) return R1 (i, 1) * Mp (a, -lp) + R1 (i, -1) * Mp (a,  lp);
+                    return R1 (i, 0) * Mp (a, b);
+                };
+
+                for (int mm = -l; mm <= l; ++mm)
+                    for (int n = -l; n <= l; ++n)
+                    {
+                        const int    am    = mm < 0 ? -mm : mm;
+                        const double d     = (mm == 0) ? 1.0 : 0.0;
+                        const double denom = (n == l || n == -l) ? (double) (2 * l) * (2 * l - 1)
+                                                                 : (double) (l + n) * (l - n);
+                        const double u = std::sqrt ((double) (l + mm) * (l - mm) / denom);
+                        const double v = 0.5 * std::sqrt ((1.0 + d) * (l + am - 1) * (l + am) / denom) * (1.0 - 2.0 * d);
+                        const double w = -0.5 * std::sqrt ((double) (l - am - 1) * (l - am) / denom) * (1.0 - d);
+
+                        double val = 0.0;
+                        if (u != 0.0)
+                            val += u * P (0, mm, n);
+                        if (v != 0.0)
+                        {
+                            double V;
+                            if (mm == 0)     V = P (1, 1, n) + P (-1, -1, n);
+                            else if (mm > 0) { const double d1 = (mm == 1) ? 1.0 : 0.0;
+                                               V = P (1, mm - 1, n) * std::sqrt (1.0 + d1) - P (-1, -mm + 1, n) * (1.0 - d1); }
+                            else             { const double d1 = (mm == -1) ? 1.0 : 0.0;
+                                               V = P (1, mm + 1, n) * (1.0 - d1) + P (-1, -mm - 1, n) * std::sqrt (1.0 + d1); }
+                            val += v * V;
+                        }
+                        if (w != 0.0)
+                        {
+                            double W;
+                            if (mm > 0) W = P (1, mm + 1, n) + P (-1, -mm - 1, n);
+                            else        W = P (1, mm - 1, n) - P (-1, -mm + 1, n);   // mm == 0 has w == 0
+                            val += w * W;
+                        }
+                        cur[mm + l][n + l] = val;
+                        at (l, mm, n) = (float) val;
+                    }
+
+                for (int i = 0; i < 2 * l + 1; ++i)
+                    for (int j = 0; j < 2 * l + 1; ++j)
+                        prev[i][j] = cur[i][j];
+            }
+        }
+
+        /** this = a + t * (b - a), element-wise (for blending between updates). */
+        void setBlend (const SHRotation& a, const SHRotation& b, float t)
+        {
+            order = b.order;
+            const int n = shBlockOffset (order + 1);
+            for (int i = 0; i < n; ++i) m[i] = a.m[i] + t * (b.m[i] - a.m[i]);
+        }
+
+        /** out = R * in for the first numChannelsForOrder(order) channels (ACN order).
+            in and out must not overlap. */
+        void apply (const float* in, float* out) const
+        {
+            out[0] = in[0];
+            for (int l = 1; l <= order; ++l)
+            {
+                const int    size = 2 * l + 1, base = l * l;   // ACN of (l, m = -l)
+                const float* blk  = m + shBlockOffset (l);
+                for (int r = 0; r < size; ++r)
+                {
+                    float acc = 0.0f;
+                    const float* row = blk + r * size;
+                    for (int c = 0; c < size; ++c) acc += row[c] * in[base + c];
+                    out[base + r] = acc;
+                }
+            }
+        }
+    };
+
+    /** HOA matrices are recomputed at most every kRotationBlock samples and blended
+        linearly in between (a 1st-order main scene doesn't use this: it computes its
+        3x3 rotation every sample, as the FOA Orbit does). */
+    constexpr int kRotationBlock = 32;
+
+    /** How many matrix updates to spread over one kRotationBlock, given the rotation
+        vectors at its start and end. A linear blend of two rotations isn't quite a
+        rotation; the dip grows with (order * step)^2, so the step is kept at or below
+        14 deg / order (about 0.07 dB at worst). Slow moves use 1 update per block. */
+    inline int numRotationSegments (const Vec3& from, const Vec3& to, int order)
+    {
+        if (order < 1) return 1;
+        const float maxStep = (14.0f * kPi / 180.0f) / (float) order;
+        const float change  = (to - from).norm();   // rotation-vector distance ~ angle moved
+        const int   segs    = (int) std::ceil (change / maxStep);
+        return segs < 1 ? 1 : (segs > kRotationBlock ? kRotationBlock : segs);
+    }
 }

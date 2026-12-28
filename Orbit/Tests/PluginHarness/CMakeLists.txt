@@ -1,6 +1,6 @@
 # Test host for Orbit HOA: loads the built plugins (VST3 / AU) and checks them.
 #
-#   cmake -S OrbitHOA/Tests/PluginHarness -B <build dir> -DCMAKE_BUILD_TYPE=Release
+#   cmake -S Orbit/Tests/PluginHarness -B <build dir> -DCMAKE_BUILD_TYPE=Release
 #   cmake --build <build dir> -j8
 #   <build dir>/OrbitHarness_artefacts/Release/OrbitHarness <command>
 #

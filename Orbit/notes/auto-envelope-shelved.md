@@ -2,8 +2,8 @@
 
 An attempt to set Gain/Angle attack and release automatically from the material.
 Built, tested, tried in Reaper, and removed because it didn't sound right. Full code:
-commit `5e31ea9` (last version) on `main`; the first version is `240ddb6`.
-`git show 5e31ea9:OrbitHOA/Source/OrbitTiming.h` has the analyser.
+commit `d58c27c` (last version) on `main`; the first version is `17a3a71`.
+`git show d58c27c:OrbitHOA/Source/OrbitTiming.h` (the folder was still called `OrbitHOA/` then) has the analyser.
 
 ## What it did
 

@@ -13,45 +13,84 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
 {
     addAndMakeVisible (sphere);
 
-    // Toggle
-    addAndMakeVisible (pushButton);
-    pushButton.setButtonText ("Push (away)");
-    pushButton.setClickingTogglesState (true);
-    pushButton.setWantsKeyboardFocus (false);
-
+    // Push | Pull switch
+    addAndMakeVisible (dirL);
+    dirL.setText ("Direction", juce::dontSendNotification);
+    dirL.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (dirSwitch);
+    dirSwitch.leftLed  = juce::Colour (0xff3a9fd0);   // Push: blue
+    dirSwitch.rightLed = juce::Colour (0xffff9f43);   // Pull: orange (the sidechain's colour)
     if (auto* push = findParam ("push"))
-        pushA = std::make_unique<juce::ButtonParameterAttachment> (*push, pushButton);
-    pushButton.setTooltip ("On: move the main scene AWAY from the sidechain. "
-                           "Off: pull it TOWARD the sidechain.");
+        pushA = std::make_unique<juce::ButtonParameterAttachment> (*push, dirSwitch);
+    dirSwitch.setTooltip ("Push the main scene away from the sidechain, or pull it toward it.");
 
     // Sliders (the last argument is the hover explanation)
     initSlider (threshS, threshL, "Threshold (dB)", findParam ("threshDb"), threshA,
-                "Sidechain level where steering starts. Below this, Orbit leaves the main scene alone. "
-                "The sidechain's current level is shown above the sphere.");
+                "Sidechain level where steering starts.");
     initSlider (rangeS,  rangeL,  "Range (dB)",     findParam ("rangeDb"),  rangeA,
-                "How many dB above the threshold it takes to reach full steering. "
-                "Small = switch-like, large = gradual.");
+                "dB above the threshold to reach full steering.");
     initSlider (depthS,  depthL,  "Depth",          findParam ("depth"),    depthA,
-                "How far the main scene travels at full steering. 1 = all the way to the target "
-                "(within Max Az / Max El), 0.5 = halfway, 0 = off.");
+                "How far the scene moves at full steering.");
 
     initSlider (gAtkS,   gAtkL,   "Gain Atk (ms)",  findParam ("gAtk"), gAtkA,
-                "How quickly the steering amount rises when the sidechain gets louder.");
+                "How fast steering kicks in as the sidechain gets louder.");
     initSlider (gRelS,   gRelL,   "Gain Rel (ms)",  findParam ("gRel"), gRelA,
-                "How quickly the steering amount falls back when the sidechain gets quieter.");
+                "How fast steering lets go as the sidechain gets quieter.");
     initSlider (aAtkS,   aAtkL,   "Angle Atk (ms)", findParam ("aAtk"), aAtkA,
-                "How quickly the main scene physically swings toward its new position. "
-                "Smooths the motion on top of Gain Atk.");
+                "How fast the scene swings out.");
     initSlider (aRelS,   aRelL,   "Angle Rel (ms)", findParam ("aRel"), aRelA,
-                "How quickly the main scene swings back to where it was.");
+                "How fast the scene swings back.");
 
     initSlider (maxAzS,  maxAzL,  "Max Az (deg)",   findParam ("maxAz"), maxAzA,
-                "Limit on the turning (left/right) part of a move.");
+                "Limit on turning (left/right).");
     initSlider (maxElS,  maxElL,  "Max El (deg)",   findParam ("maxEl"), maxElA,
-                "Limit on the tilting (up/down) part of a move.");
+                "Limit on tilting (up/down).");
     initSlider (ptsS,    ptsL,    "Virtual Points", findParam ("pts"), ptsA,
-                "How many directions Orbit listens in to find where each scene's sound is coming from. "
-                "64 is plenty; more costs CPU for very little.");
+                "Adding points creates a more precise spatial image but also uses more CPU.");
+
+    // Detect mode
+    styleLabel (detectL, "Detect");
+    addAndMakeVisible (detectL);
+    detectBox.addItemList ({ "Average", "Loudest" }, 1);
+    addAndMakeVisible (detectBox);
+    if (auto* det = findParam ("detect"))
+        detectA = std::make_unique<juce::ComboBoxParameterAttachment> (*det, detectBox);
+    {
+        const juce::String tip = "Average: the overall direction of the sound. Loudest: follows the strongest source.";
+        detectBox.setTooltip (tip);
+        detectL.setTooltip (tip);
+    }
+
+    // ---- Hold and Tempo Sync ----
+    initSlider (holdS, holdL, "Hold (ms)", findParam ("hold"), holdA,
+                "How long the scene stays fully out after each hit before swinging back.");
+    holdS.setTextValueSuffix (" ms");
+
+    addAndMakeVisible (syncButton);
+    syncButton.setWantsKeyboardFocus (false);
+    if (auto* sp = findParam ("sync"))
+        syncA = std::make_unique<juce::ButtonParameterAttachment> (*sp, syncButton);
+    syncButton.onClick = [this] { updateMoreTiming(); };
+    syncButton.setTooltip ("Set Angle Rel and Hold in note values of the project tempo.");
+
+    addAndMakeVisible (tempoL);
+    tempoL.setFont (juce::FontOptions (12.0f));
+    tempoL.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.6f));
+    tempoL.setJustificationType (juce::Justification::topRight);
+
+    aRelNoteBox.addItemList (OrbitAudioProcessor::noteNames(), 1);
+    {
+        auto holdNames = OrbitAudioProcessor::noteNames();
+        holdNames.insert (0, "Off");
+        holdNoteBox.addItemList (holdNames, 1);
+    }
+    addChildComponent (aRelNoteBox);
+    addChildComponent (holdNoteBox);
+    if (auto* an = findParam ("aRelNote")) aRelNoteA = std::make_unique<juce::ComboBoxParameterAttachment> (*an, aRelNoteBox);
+    if (auto* hn = findParam ("holdNote")) holdNoteA = std::make_unique<juce::ComboBoxParameterAttachment> (*hn, holdNoteBox);
+    aRelNoteBox.setTooltip ("How long the scene takes to swing back, in note values.");
+    holdNoteBox.setTooltip ("How long the scene stays out after each hit, in note values.");
+    startTimerHz (10);
 
     // Nice-to-have suffixes
     gAtkS.setTextValueSuffix (" ms");
@@ -68,12 +107,15 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     // (full float precision), so replace it after the attachments exist.
     auto setDecimals = [] (juce::Slider& s, int places)
     {
-        s.textFromValueFunction = [places] (double v) { return juce::String (v, places); };
+        // (juce::String (v, 0) would print full precision, so whole numbers are rounded instead)
+        s.textFromValueFunction = [places] (double v) { return places > 0 ? juce::String (v, places)
+                                                                           : juce::String (juce::roundToInt (v)); };
         s.updateText();
     };
     setDecimals (depthS, 2);
     for (auto* s : { &threshS, &rangeS, &maxAzS, &maxElS })                       setDecimals (*s, 1);
-    for (auto* s : { &gAtkS, &gRelS, &aAtkS, &aRelS, &ptsS })                     setDecimals (*s, 0);
+    for (auto* s : { &gAtkS, &gRelS, &aAtkS, &aRelS, &ptsS, &holdS })             setDecimals (*s, 0);
+    updateMoreTiming();
 
     setSize (920, 470);   // last, so resized() sees every child
 }
@@ -184,7 +226,7 @@ void OrbitAudioProcessorEditor::paint (juce::Graphics& g)
 
     g.setColour (juce::Colours::white.withAlpha (0.45f));
     g.setFont (juce::FontOptions (13.0f).withKerningFactor (0.04f));
-    g.drawText (juce::String (juce::CharPointer_UTF8 ("FOA  \xc2\xb7  dynamic spatial sidechain")), juce::Rectangle<float> (x0 + 150.0f, cy - 7.0f, 260.0f, 20.0f),
+    g.drawText ("dynamic spatial sidechain", juce::Rectangle<float> (x0 + 150.0f, cy - 7.0f, 260.0f, 20.0f),
                 juce::Justification::centredLeft);
 
     // divider under the title
@@ -220,10 +262,15 @@ void OrbitAudioProcessorEditor::resized()
     placeRow (left,  depthL,  depthS);
     placeRow (left,  gAtkL,   gAtkS);
     placeRow (left,  gRelL,   gRelS);
+    placeRow (left,  holdL,   holdS);
 
-    // Push toggle directly under the left column, lined up with the sliders
+    // Push | Pull switch under the left column
     left.removeFromTop (6);
-    pushButton.setBounds (left.removeFromTop (28).withTrimmedLeft (110).reduced (4, 2));
+    {
+        auto row = left.removeFromTop (44);
+        dirL.setBounds (row.removeFromLeft (110));
+        dirSwitch.setBounds (row.withWidth (juce::jmin (180, row.getWidth())));
+    }
 
     // Right column
     placeRow (right, aAtkL,   aAtkS);
@@ -231,6 +278,52 @@ void OrbitAudioProcessorEditor::resized()
     placeRow (right, maxAzL,  maxAzS);
     placeRow (right, maxElL,  maxElS);
     placeRow (right, ptsL,    ptsS);
+    placeRow (right, detectL, detectBox);
+
+    // When synced, the Angle Rel note menu sits where its slider is
+    aRelNoteBox.setBounds (aRelS.getBounds().withWidth (juce::jmin (140, aRelS.getWidth())));
+
+    holdNoteBox.setBounds (holdS.getBounds().withWidth (juce::jmin (140, holdS.getWidth())));
+
+    // Tempo Sync toggle next to Push | Pull; its tempo readout under it (only when synced)
+    right.removeFromTop (6);
+    right.removeFromTop (8);   // centred on the Push / Pull switch
+    syncButton.setBounds (right.removeFromTop (28).withTrimmedLeft (110).reduced (4, 2));
+    tempoL.setBounds (right.removeFromTop (34).withTrimmedLeft (40));
+}
+
+void OrbitAudioProcessorEditor::updateMoreTiming()
+{
+    const bool sync = syncButton.getToggleState();
+
+    tempoL.setVisible (sync);
+    holdL.setText (sync ? "Hold (sync)" : "Hold (ms)", juce::dontSendNotification);
+    holdS.setVisible (! sync);          // slider in ms, or the note menu
+    holdNoteBox.setVisible (sync);
+
+    aRelL.setText (sync ? "Angle Rel (sync)" : "Angle Rel (ms)", juce::dontSendNotification);
+    aRelS.setVisible (! sync);          // in the main view: slider in ms, or the note menu
+    aRelNoteBox.setVisible (sync);
+}
+
+void OrbitAudioProcessorEditor::timerCallback()
+{
+    // Tempo Sync can be switched by the host (automation), so keep the view in step
+    const bool sync = syncButton.getToggleState();
+    if (aRelNoteBox.isVisible() != sync)
+        updateMoreTiming();
+
+    if (tempoL.isVisible())
+    {
+        OrbitAudioProcessor::VizState v;
+        audioProcessor.getVizState (v);
+        juce::String t = juce::String (v.bpm, 1) + " BPM " + juce::String (v.tsNum) + "/" + juce::String (v.tsDen);
+        if (! v.tempoFromHost) t << " (no host tempo)";
+        t << "\nAngle Rel " << juce::roundToInt (v.angRelMsInUse) << " ms, Hold "
+          << juce::roundToInt (v.holdMsInUse) << " ms";
+        if (tempoL.getText() != t)
+            tempoL.setText (t, juce::dontSendNotification);
+    }
 }
 
 juce::RangedAudioParameter* OrbitAudioProcessorEditor::findParam (const juce::String& paramID)
