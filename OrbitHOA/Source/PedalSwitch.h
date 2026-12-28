@@ -84,12 +84,12 @@ public:
         const float kr = w * 0.6f;
         auto knob = juce::Rectangle<float> (kr * 2, kr * 2).withCentre (tip);
 
-        g.setColour (juce::Colours::black.withAlpha (0.3f));
+        g.setColour (juce::Colours::black.withAlpha (0.45f));
         g.fillPath (rod, juce::AffineTransform::translation (dir * 1.0f, 2.0f));
         g.fillEllipse (knob.translated (dir * 1.0f, 2.0f));
 
-        juce::ColourGradient metal (juce::Colour (0xffc4c9cf), c.x, tip.y - kr,
-                                    juce::Colour (0xff5c6168), c.x, tip.y + kr, false);
+        juce::ColourGradient metal (juce::Colour (0xff9fa4aa), c.x, tip.y - kr,
+                                    juce::Colour (0xff3a3e44), c.x, tip.y + kr, false);
         g.setGradientFill (metal);
         g.fillPath (rod);
         g.fillEllipse (knob);
