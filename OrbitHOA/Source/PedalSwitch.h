@@ -67,35 +67,24 @@ public:
                                                  juce::Colour (0xff3b3f45), c.x, c.y + cr, false));
         g.fillEllipse (col);
 
-        // lever: a slim tapered rod toward the selected side, with a soft shadow
-        const float dir  = left ? -1.0f : 1.0f;
-        const float reach = (down ? 0.68f : 0.8f) * r;
-        const juce::Point<float> tip (c.x + dir * reach, c.y - r * 0.12f);
-        auto rod = [&] (juce::Point<float> from, juce::Point<float> to, float w0, float w1)
-        {
-            const auto v = to - from;
-            const float len = std::hypot (v.x, v.y);
-            const juce::Point<float> n (-v.y / len, v.x / len);
-            juce::Path p;
-            p.startNewSubPath (from + n * w0);
-            p.lineTo (to + n * w1);
-            p.lineTo (to - n * w1);
-            p.lineTo (from - n * w0);
-            p.closeSubPath();
-            p.addEllipse (juce::Rectangle<float> (w1 * 2, w1 * 2).withCentre (to));   // rounded end
-            p.setUsingNonZeroWinding (true);
-            return p;
-        };
-        const float w0 = r * 0.10f, w1 = r * 0.15f;
-        g.setColour (juce::Colours::black.withAlpha (0.35f));
-        g.fillPath (rod (c + juce::Point<float> (0, 2), tip + juce::Point<float> (dir * 1.5f, 3.0f), w0, w1));
+        // lever: a straight metal rod toward the selected side (even width, softly
+        // rounded end), with a soft shadow
+        const float dir   = left ? -1.0f : 1.0f;
+        const float reach = (down ? 0.66f : 0.78f) * r;
+        const juce::Point<float> tip (c.x + dir * reach, c.y - r * 0.08f);
+        const float w = r * 0.22f;
+        juce::Path rodLine;
+        rodLine.startNewSubPath (c);
+        rodLine.lineTo (tip);
+        juce::Path rod;
+        juce::PathStrokeType (w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)
+            .createStrokedPath (rod, rodLine);
 
-        auto lever = rod (c, tip, w0, w1);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd9dde2), c.x, tip.y - w1,
-                                                 juce::Colour (0xff6d737a), c.x, tip.y + w1, false));
-        g.fillPath (lever);
-        g.setColour (juce::Colours::white.withAlpha (0.25f));                 // highlight along the top
-        g.drawLine (juce::Line<float> (c.translated (0, -w0 * 0.5f), tip.translated (-dir * w1, -w1 * 0.6f)), 0.7f);
+        g.setColour (juce::Colours::black.withAlpha (0.3f));
+        g.fillPath (rod, juce::AffineTransform::translation (dir * 1.0f, 2.0f));
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffc4c9cf), c.x, tip.y - w * 0.5f,
+                                                 juce::Colour (0xff5c6168), c.x, tip.y + w * 0.5f, false));
+        g.fillPath (rod);
     }
 
 private:
