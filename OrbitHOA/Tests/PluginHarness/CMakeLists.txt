@@ -32,7 +32,7 @@ target_sources (OrbitProcTest PRIVATE ProcTest.cpp
 juce_generate_juce_header (OrbitProcTest)
 target_include_directories (OrbitProcTest PRIVATE ../../Source)
 target_compile_definitions (OrbitProcTest PRIVATE
-    JucePlugin_Name="Orbit HOA" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
+    JucePlugin_Name="Orbit" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries (OrbitProcTest PRIVATE
     juce::juce_audio_utils juce::juce_audio_processors
     juce::juce_recommended_config_flags)

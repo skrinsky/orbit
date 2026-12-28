@@ -15,9 +15,9 @@
 namespace paths
 {
     static juce::String home() { return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getFullPathName(); }
-    static juce::String orbitHoaVst3() { return home() + "/Library/Audio/Plug-Ins/VST3/Orbit HOA.vst3"; }
-    static juce::String orbitOldVst3() { return home() + "/Library/Audio/Plug-Ins/VST3/Orbit.vst3"; }
-    static juce::String orbitHoaAu()   { return home() + "/Library/Audio/Plug-Ins/Components/Orbit HOA.component"; }
+    static juce::String orbitHoaVst3() { return home() + "/Library/Audio/Plug-Ins/VST3/Orbit.vst3"; }
+    static juce::String orbitOldVst3() { return home() + "/Library/Audio/Plug-Ins/VST3/Orbit FOA.vst3"; }
+    static juce::String orbitHoaAu()   { return home() + "/Library/Audio/Plug-Ins/Components/Orbit.component"; }
     static juce::String iemEncoder()   { return "/Library/Audio/Plug-Ins/VST3/IEM/StereoEncoder.vst3"; }
 }
 

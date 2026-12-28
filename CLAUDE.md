@@ -4,6 +4,11 @@ A JUCE audio plugin (VST3 / AU / Standalone, macOS) that uses the **first-order 
 
 Status: working MVP / prototype. There is no git repo yet.
 
+**Names (Dec 2026):** this FOA-only plugin (`Orbit/`, code `B1pt`) is now displayed as **"Orbit FOA"**
+(`Orbit FOA.vst3` / `.component`). The HOA-capable successor in `OrbitHOA/` (code `OrbH`) is displayed
+as **"Orbit"** and is the one to release; its plan and notes are in `HOA_PLAN.md`. Folder and
+Xcode project names are unchanged.
+
 ## Layout
 
 ```

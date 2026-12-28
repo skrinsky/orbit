@@ -184,7 +184,7 @@ void OrbitAudioProcessorEditor::paint (juce::Graphics& g)
 
     g.setColour (juce::Colours::white.withAlpha (0.45f));
     g.setFont (juce::FontOptions (13.0f).withKerningFactor (0.04f));
-    g.drawText ("dynamic spatial sidechain", juce::Rectangle<float> (x0 + 150.0f, cy - 7.0f, 260.0f, 20.0f),
+    g.drawText (juce::String (juce::CharPointer_UTF8 ("FOA  \xc2\xb7  dynamic spatial sidechain")), juce::Rectangle<float> (x0 + 150.0f, cy - 7.0f, 260.0f, 20.0f),
                 juce::Justification::centredLeft);
 
     // divider under the title

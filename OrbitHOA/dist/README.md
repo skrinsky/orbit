@@ -1,6 +1,6 @@
-# Orbit HOA — test build
+# Orbit — test build
 
-Orbit HOA uses one ambisonic scene (the **sidechain**) to rotate another (the **main** scene):
+Orbit uses one ambisonic scene (the **sidechain**) to rotate another (the **main** scene):
 when the sidechain gets loud, the main scene turns away from it (Push) or toward it (Pull).
 It works with AmbiX ambisonics from 1st to 7th order.
 
@@ -19,18 +19,18 @@ This is a **test build**. It isn't signed by Apple, so macOS needs one extra ste
 
 1. Unzip the download.
 2. Copy the plugins into your plugin folders (in Finder, press Cmd+Shift+G and paste the folder path):
-   - `Orbit HOA.vst3` → `~/Library/Audio/Plug-Ins/VST3/`
-   - `Orbit HOA.component` → `~/Library/Audio/Plug-Ins/Components/` (the AU version, optional)
+   - `Orbit.vst3` → `~/Library/Audio/Plug-Ins/VST3/`
+   - `Orbit.component` → `~/Library/Audio/Plug-Ins/Components/` (the AU version, optional)
 3. **Allow the unsigned plugins:** open Terminal (Applications → Utilities) and paste this line, then press Return:
 
    ```
-   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Orbit HOA.vst3" ~/Library/Audio/Plug-Ins/Components/"Orbit HOA.component"
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Orbit.vst3" ~/Library/Audio/Plug-Ins/Components/"Orbit.component"
    ```
 
    This removes the "downloaded from the internet" flag, which would otherwise make macOS say the
    plugin "is damaged" or "can't be opened". It doesn't change anything else. If you skipped the AU,
    you'll see a harmless "No such file" message for it.
-4. In Reaper: Options → Preferences → Plug-ins → VST → **Re-scan**. Orbit HOA appears under the
+4. In Reaper: Options → Preferences → Plug-ins → VST → **Re-scan**. Orbit appears under the
    manufacturer **summerk**.
 
 ## Set up in Reaper
@@ -49,7 +49,7 @@ track's channels, and the sidechain in the second half.
 | 7th | 64 | 128 | 1–64 | 65–128 |
 
 1. **Orbit track:** set its channel count (the track's Route button → "Track channels") to the number
-   in the table, and put Orbit HOA on it. Put the main scene here, either as items on this track or as a
+   in the table, and put Orbit on it. Put the main scene here, either as items on this track or as a
    send into channels 1–N.
 2. **Sidechain:** on the sidechain's own track (e.g. an encoded kick), make a send to the Orbit track
    and, in the send's channel settings, map its channels **1–N onto the second half** (for 7th order:
@@ -88,4 +88,4 @@ Use the same order for both scenes.
 
 ## Uninstall
 
-Delete `Orbit HOA.vst3` and `Orbit HOA.component` from the folders in step 2.
+Delete `Orbit.vst3` and `Orbit.component` from the folders in step 2.

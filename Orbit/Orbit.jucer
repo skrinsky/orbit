@@ -2,7 +2,7 @@
 
 <JUCERPROJECT id="B1Pt8A" name="Orbit" projectType="audioplug"
               useAppConfig="0" addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1"
-              pluginManufacturer="summerk" pluginName="Orbit" pluginDesc="Uses the ambisonic signal of one sound scene to dynamically push/pull another."
+              pluginManufacturer="summerk" pluginName="Orbit FOA" pluginDesc="Uses the ambisonic signal of one sound scene to dynamically push/pull another."
               companyName="summerk" companyWebsite="www.summerkrinsky.com">
   <MAINGROUP id="PpzWji" name="Orbit">
     <GROUP id="{C7911734-35DC-0F66-317C-63362FD86EDC}" name="Source">
@@ -39,8 +39,8 @@
   <EXPORTFORMATS>
     <XCODE_MAC targetFolder="Builds/MacOSX">
       <CONFIGURATIONS>
-        <CONFIGURATION isDebug="1" name="Debug" targetName="Orbit"/>
-        <CONFIGURATION isDebug="0" name="Release" targetName="Orbit"/>
+        <CONFIGURATION isDebug="1" name="Debug" targetName="Orbit FOA"/>
+        <CONFIGURATION isDebug="0" name="Release" targetName="Orbit FOA"/>
       </CONFIGURATIONS>
       <MODULEPATHS>
         <MODULEPATH id="juce_audio_basics" path="../../JUCE/modules"/>
