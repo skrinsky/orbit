@@ -8,3 +8,6 @@
 # Xcode per-user state
 xcuserdata/
 *.xcuserstate
+
+# Tester zips
+OrbitHOA/dist/out/
