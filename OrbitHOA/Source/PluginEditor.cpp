@@ -46,7 +46,7 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     initSlider (maxElS,  maxElL,  "Max El (deg)",   findParam ("maxEl"), maxElA,
                 "Limit on tilting (up/down).");
     initSlider (ptsS,    ptsL,    "Virtual Points", findParam ("pts"), ptsA,
-                "Directions Orbit listens in. More = more precise, more CPU.");
+                "Adding points creates a more precise spatial image but also uses more CPU.");
 
     // Detect mode
     styleLabel (detectL, "Detect");
